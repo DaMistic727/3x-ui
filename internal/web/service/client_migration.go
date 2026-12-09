@@ -39,6 +39,9 @@ const (
 	maxMigrationEntries       = 50000
 	maxMigrationPreviewItems  = 200
 	maxDuplicateURLSampleSize = 20
+
+	// Schema-scoped PostgreSQL advisory lock key ("XCMG") serializing concurrent Apply calls.
+	clientMigrationAdvisoryLockKey = 0x58434d47
 )
 
 type ClientMigrationMappingEntry struct {
@@ -212,42 +215,51 @@ func (s *ClientService) ApplySubscriptionMigration(req ClientMigrationRequest) (
 	}
 
 	var res ClientMigrationApplyResponse
-	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
-		plan, err := buildMigrationPlan(tx, req, true)
-		if err != nil {
-			return err
-		}
-		if plan.invalidCount > 0 {
-			return common.NewErrorf("migration validation failed for %d item(s): %s", plan.invalidCount, plan.firstInvalidReason)
-		}
-		if plan.duplicateURLCount > 0 && !req.AllowDuplicateURLs {
-			return common.NewErrorf("duplicate resolved URL detected across %d client item(s); review preview or confirm allowDuplicateUrls", plan.duplicateURLCount)
-		}
-		if plan.totalTargeted == 0 || (plan.readyCount == 0 && plan.clearCount == 0) {
-			return common.NewError("migration preview is stale or has no pending changes; run preview again")
-		}
-
-		actualToken := computeMigrationPreviewToken(plan, req.AllowDuplicateURLs)
-		if subtle.ConstantTimeCompare([]byte(actualToken), []byte(expectedToken)) != 1 {
-			return common.NewError("migration preview is stale or no longer matches current clients; run preview again")
-		}
-
-		if err := applyMigrationUpdatesTx(tx, plan.mode, plan.updates); err != nil {
-			return err
-		}
-		res = ClientMigrationApplyResponse{
-			Mode:           plan.mode,
-			Updated:        plan.readyCount,
-			Cleared:        plan.clearCount,
-			Unchanged:      plan.unchangedCount,
-			UnmatchedCount: plan.unmatchedCount,
-		}
-		return nil
+	err := runSerializedTx(func(tx *gorm.DB) error {
+		return applySubscriptionMigrationTx(tx, req, expectedToken, &res)
 	})
 	if err != nil {
 		return ClientMigrationApplyResponse{}, err
 	}
 	return res, nil
+}
+
+func applySubscriptionMigrationTx(tx *gorm.DB, req ClientMigrationRequest, expectedToken string, res *ClientMigrationApplyResponse) error {
+	if tx.Name() == database.DialectPostgres {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?, hashtext(current_schema()))", clientMigrationAdvisoryLockKey).Error; err != nil {
+			return err
+		}
+	}
+	plan, err := buildMigrationPlan(tx, req, true)
+	if err != nil {
+		return err
+	}
+	if plan.invalidCount > 0 {
+		return common.NewErrorf("migration validation failed for %d item(s): %s", plan.invalidCount, plan.firstInvalidReason)
+	}
+	if plan.duplicateURLCount > 0 && !req.AllowDuplicateURLs {
+		return common.NewErrorf("duplicate resolved URL detected across %d client item(s); review preview or confirm allowDuplicateUrls", plan.duplicateURLCount)
+	}
+	if plan.totalTargeted == 0 || (plan.readyCount == 0 && plan.clearCount == 0) {
+		return common.NewError("migration preview is stale or has no pending changes; run preview again")
+	}
+
+	actualToken := computeMigrationPreviewToken(plan, req.AllowDuplicateURLs)
+	if subtle.ConstantTimeCompare([]byte(actualToken), []byte(expectedToken)) != 1 {
+		return common.NewError("migration preview is stale or no longer matches current clients; run preview again")
+	}
+
+	if err := applyMigrationUpdatesTx(tx, plan.mode, plan.updates); err != nil {
+		return err
+	}
+	*res = ClientMigrationApplyResponse{
+		Mode:           plan.mode,
+		Updated:        plan.readyCount,
+		Cleared:        plan.clearCount,
+		Unchanged:      plan.unchangedCount,
+		UnmatchedCount: plan.unmatchedCount,
+	}
+	return nil
 }
 
 func computeMigrationPreviewToken(plan *migrationPlan, allowDuplicateURLs bool) string {
@@ -757,6 +769,31 @@ func buildMappingMigrationPlan(tx *gorm.DB, req ClientMigrationRequest, lockRows
 	return plan, nil
 }
 
+// ResolveSubMigrationState returns the canonical lowest-ID record for a Sub ID,
+// its agreed override URL, and whether sibling rows carry conflicting overrides.
+func ResolveSubMigrationState(rows []model.ClientRecord) (canonical model.ClientRecord, overrideURL string, conflict bool, ok bool) {
+	if len(rows) == 0 {
+		return model.ClientRecord{}, "", false, false
+	}
+	canonical = rows[0]
+	for _, r := range rows {
+		if r.Id < canonical.Id {
+			canonical = r
+		}
+		override := strings.TrimSpace(r.SubMigrationUrl)
+		if override == "" || conflict {
+			continue
+		}
+		if overrideURL == "" {
+			overrideURL = override
+		} else if overrideURL != override {
+			overrideURL = ""
+			conflict = true
+		}
+	}
+	return canonical, overrideURL, conflict, true
+}
+
 func subscriberKey(email, subID string) string {
 	if s := strings.TrimSpace(subID); s != "" {
 		return "sub:" + s
@@ -785,19 +822,41 @@ func detectDuplicateResolvedURLs(tx *gorm.DB, plan *migrationPlan, targetedIDs m
 		Find(&existing).Error; err != nil {
 		return err
 	}
-	existingCanonical, _ := indexCanonicalSubIDs(existing)
+	nonTargetSubIDSet := make(map[string]struct{})
+	var noSubIDRows []model.ClientRecord
 	for _, rec := range existing {
 		if targetedIDs[rec.Id] {
 			continue
 		}
-		renderRec := rec
 		if rec.SubID != "" {
-			if canon, ok := existingCanonical[rec.SubID]; ok {
-				renderRec = canon
+			nonTargetSubIDSet[rec.SubID] = struct{}{}
+		} else {
+			noSubIDRows = append(noSubIDRows, rec)
+		}
+	}
+	if len(nonTargetSubIDSet) > 0 {
+		subIDs := make([]string, 0, len(nonTargetSubIDSet))
+		for subID := range nonTargetSubIDSet {
+			subIDs = append(subIDs, subID)
+		}
+		// Load all rows for each Sub ID so canonical lowest-ID selection matches runtime.
+		allBySubID, err := clientRecordsBySubID(tx, subIDs, false)
+		if err != nil {
+			return err
+		}
+		for subID, rows := range allBySubID {
+			canon, overrideURL, conflict, ok := ResolveSubMigrationState(rows)
+			if !ok || conflict || overrideURL == "" {
+				continue
+			}
+			if resolved, err := renderClientMigrationURL(overrideURL, canon); err == nil && resolved != "" {
+				addURL(resolved, subscriberKey(canon.Email, subID))
 			}
 		}
-		if resolved, err := renderClientMigrationURL(rec.SubMigrationUrl, renderRec); err == nil && resolved != "" {
-			addURL(resolved, subscriberKey(rec.Email, rec.SubID))
+	}
+	for _, rec := range noSubIDRows {
+		if resolved, err := renderClientMigrationURL(rec.SubMigrationUrl, rec); err == nil && resolved != "" {
+			addURL(resolved, subscriberKey(rec.Email, ""))
 		}
 	}
 

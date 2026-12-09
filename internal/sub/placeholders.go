@@ -182,24 +182,15 @@ func (s *SubService) subscriptionClientMigrationStateBySubID(subID string) (subC
 	if err := db.Where("sub_id = ?", subID).Order("id ASC").Find(&rows).Error; err != nil {
 		return subClientMigrationState{}, false, err
 	}
-	if len(rows) == 0 {
+	canonical, overrideURL, conflict, ok := service.ResolveSubMigrationState(rows)
+	if !ok {
 		return subClientMigrationState{}, false, nil
 	}
-	state := subClientMigrationState{canonical: rows[0]}
-	for _, r := range rows {
-		override := strings.TrimSpace(r.SubMigrationUrl)
-		if override == "" {
-			continue
-		}
-		if state.overrideURL == "" {
-			state.overrideURL = override
-		} else if state.overrideURL != override {
-			state.overrideURL = ""
-			state.conflict = true
-			break
-		}
-	}
-	return state, true, nil
+	return subClientMigrationState{
+		canonical:   canonical,
+		overrideURL: overrideURL,
+		conflict:    conflict,
+	}, true, nil
 }
 
 func (s *SubService) subscriptionTemplateContextBySubID(subID string) (remarkContext, bool, error) {

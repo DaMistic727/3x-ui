@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
@@ -698,5 +699,135 @@ func TestSubMigrationUrlPreservedAcrossUpdatesAndNodeSync(t *testing.T) {
 	model.MergeClientRecord(&existingCopy, &incomingEmpty)
 	if existingCopy.SubMigrationUrl != wantURL {
 		t.Fatalf("MergeClientRecord dropped SubMigrationUrl: %q", existingCopy.SubMigrationUrl)
+	}
+}
+
+func TestClientMigrationConcurrentDisjointDuplicateURL(t *testing.T) {
+	initMigrationTestDB(t)
+	seedMigrationClient(t, "race-a@example.com", "sub-race-a", "11111111-1111-1111-1111-111111111111", 0, "")
+	seedMigrationClient(t, "race-b@example.com", "sub-race-b", "22222222-2222-2222-2222-222222222222", 0, "")
+
+	svc := &ClientService{}
+	settingSvc := &SettingService{}
+	sameURL := "https://remna.example.com/api/sub/shared-race-token"
+
+	reqA := ClientMigrationRequest{
+		Mode:   ClientMigrationModeTemplate,
+		Scope:  ClientMigrationScopeSelected,
+		Emails: []string{"race-a@example.com"},
+		URL:    sameURL,
+	}
+	reqB := ClientMigrationRequest{
+		Mode:   ClientMigrationModeTemplate,
+		Scope:  ClientMigrationScopeSelected,
+		Emails: []string{"race-b@example.com"},
+		URL:    sameURL,
+	}
+	prevA, err := svc.PreviewSubscriptionMigration(settingSvc, reqA)
+	if err != nil || !prevA.CanApply || prevA.PreviewToken == "" {
+		t.Fatalf("Preview A: %+v, err=%v", prevA, err)
+	}
+	prevB, err := svc.PreviewSubscriptionMigration(settingSvc, reqB)
+	if err != nil || !prevB.CanApply || prevB.PreviewToken == "" {
+		t.Fatalf("Preview B: %+v, err=%v", prevB, err)
+	}
+	reqA.PreviewToken = prevA.PreviewToken
+	reqB.PreviewToken = prevB.PreviewToken
+
+	start := make(chan struct{})
+	errCh := make(chan error, 2)
+	var wg sync.WaitGroup
+	for _, req := range []ClientMigrationRequest{reqA, reqB} {
+		wg.Add(1)
+		go func(r ClientMigrationRequest) {
+			defer wg.Done()
+			<-start
+			_, applyErr := svc.ApplySubscriptionMigration(r)
+			errCh <- applyErr
+		}(req)
+	}
+	close(start)
+	wg.Wait()
+	close(errCh)
+
+	succeeded, failed := 0, 0
+	for err := range errCh {
+		if err == nil {
+			succeeded++
+		} else {
+			failed++
+		}
+	}
+	if succeeded != 1 || failed != 1 {
+		t.Fatalf("concurrent disjoint duplicate apply: succeeded=%d failed=%d, want 1/1", succeeded, failed)
+	}
+
+	var migratedCount int64
+	if err := database.GetDB().Model(&model.ClientRecord{}).
+		Where("sub_migration_url = ?", sameURL).
+		Count(&migratedCount).Error; err != nil {
+		t.Fatalf("count migrated rows: %v", err)
+	}
+	if migratedCount != 1 {
+		t.Fatalf("migrated rows with %q = %d, want 1", sameURL, migratedCount)
+	}
+}
+
+func TestClientMigrationDuplicateDetectionUsesCanonicalSharedSubID(t *testing.T) {
+	initMigrationTestDB(t)
+	// Lower-ID sibling has empty sub_migration_url while higher-ID sibling carries the template;
+	// runtime resolves using the canonical lowest-ID record (first@example.com).
+	seedMigrationClient(t, "first@example.com", "sub-shared", "11111111-1111-1111-1111-111111111111", 0, "")
+	seedMigrationClient(t, "second@example.com", "sub-shared", "22222222-2222-2222-2222-222222222222", 0, "https://shared.example.com/u/{{EMAIL}}")
+	seedMigrationClient(t, "other@example.com", "sub-other", "33333333-3333-3333-3333-333333333333", 0, "")
+
+	svc := &ClientService{}
+	settingSvc := &SettingService{}
+
+	// Colliding with the canonical runtime URL (first@example.com) must be detected.
+	prevHit, err := svc.PreviewSubscriptionMigration(settingSvc, ClientMigrationRequest{
+		Mode:   ClientMigrationModeTemplate,
+		Scope:  ClientMigrationScopeSelected,
+		Emails: []string{"other@example.com"},
+		URL:    "https://shared.example.com/u/first@example.com",
+	})
+	if err != nil {
+		t.Fatalf("Preview hit: %v", err)
+	}
+	if prevHit.DuplicateURLCount != 1 || prevHit.CanApply {
+		t.Fatalf("expected canonical shared SubID collision, got %+v", prevHit)
+	}
+
+	// Targeting the non-canonical sibling's email URL must not trigger a false collision.
+	prevMiss, err := svc.PreviewSubscriptionMigration(settingSvc, ClientMigrationRequest{
+		Mode:   ClientMigrationModeTemplate,
+		Scope:  ClientMigrationScopeSelected,
+		Emails: []string{"other@example.com"},
+		URL:    "https://shared.example.com/u/second@example.com",
+	})
+	if err != nil {
+		t.Fatalf("Preview miss: %v", err)
+	}
+	if prevMiss.DuplicateURLCount != 0 || !prevMiss.CanApply {
+		t.Fatalf("unexpected false collision against non-canonical sibling: %+v", prevMiss)
+	}
+
+	// Conflicting overrides across siblings fail closed in runtime and must not emit collisions.
+	if err := database.GetDB().Model(&model.ClientRecord{}).
+		Where("email = ?", "first@example.com").
+		Update("sub_migration_url", "https://conflict.example.com/u/{{EMAIL}}").Error; err != nil {
+		t.Fatalf("create sibling conflict: %v", err)
+	}
+	prevConflict, err := svc.PreviewSubscriptionMigration(settingSvc, ClientMigrationRequest{
+		Mode:   ClientMigrationModeTemplate,
+		Scope:  ClientMigrationScopeSelected,
+		Emails: []string{"other@example.com"},
+		URL:    "https://shared.example.com/u/first@example.com",
+	})
+	if err != nil {
+		t.Fatalf("Preview after conflict: %v", err)
+	}
+	if prevConflict.DuplicateURLCount != 0 || !prevConflict.CanApply {
+		t.Fatalf("conflicted shared SubID should not report active URL collision: %+v", prevConflict)
 	}
 }
