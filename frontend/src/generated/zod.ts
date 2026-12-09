@@ -688,6 +688,69 @@ export const ClientInboundSchema = z.object({
 });
 export type ClientInbound = z.infer<typeof ClientInboundSchema>;
 
+export const ClientMigrationApplyResponseSchema = z.object({
+  cleared: z.number().int(),
+  mode: z.string(),
+  unchanged: z.number().int(),
+  unmatchedCount: z.number().int(),
+  updated: z.number().int(),
+});
+export type ClientMigrationApplyResponse = z.infer<typeof ClientMigrationApplyResponseSchema>;
+
+export const ClientMigrationMappingEntrySchema = z.object({
+  subId: z.string(),
+  url: z.string(),
+});
+export type ClientMigrationMappingEntry = z.infer<typeof ClientMigrationMappingEntrySchema>;
+
+export const ClientMigrationPreviewItemSchema = z.object({
+  currentUrl: z.string().optional(),
+  duplicateUrl: z.boolean().optional(),
+  email: z.string().optional(),
+  reason: z.string().optional(),
+  resolvedUrl: z.string().optional(),
+  sharedSubId: z.boolean().optional(),
+  status: z.string(),
+  subId: z.string().optional(),
+  targetUrl: z.string().optional(),
+});
+export type ClientMigrationPreviewItem = z.infer<typeof ClientMigrationPreviewItemSchema>;
+
+export const ClientMigrationPreviewResponseSchema = z.object({
+  canApply: z.boolean(),
+  clearCount: z.number().int(),
+  duplicateUrlCount: z.number().int(),
+  duplicateUrls: z.array(z.string()).optional(),
+  globalNewDomain: z.string().optional(),
+  globalNewUrl: z.string().optional(),
+  invalidCount: z.number().int(),
+  items: z.array(z.lazy(() => ClientMigrationPreviewItemSchema)),
+  mode: z.string(),
+  previewToken: z.string().optional(),
+  readyCount: z.number().int(),
+  scope: z.string().optional(),
+  totalItems: z.number().int(),
+  totalTargeted: z.number().int(),
+  truncated: z.boolean(),
+  unchangedCount: z.number().int(),
+  unmatchedCount: z.number().int(),
+  warnings: z.array(z.string()).optional(),
+});
+export type ClientMigrationPreviewResponse = z.infer<typeof ClientMigrationPreviewResponseSchema>;
+
+export const ClientMigrationRequestSchema = z.object({
+  allowDuplicateUrls: z.boolean().optional(),
+  emails: z.array(z.string()).optional(),
+  entries: z.array(z.lazy(() => ClientMigrationMappingEntrySchema)).optional(),
+  importData: z.string().optional(),
+  importFormat: z.string().optional(),
+  mode: z.string(),
+  previewToken: z.string().optional(),
+  scope: z.string().optional(),
+  url: z.string().optional(),
+});
+export type ClientMigrationRequest = z.infer<typeof ClientMigrationRequestSchema>;
+
 export const ClientNodeApplyOutcomeSchema = z.object({
   nodeId: z.number().int(),
   reason: z.string().optional(),
@@ -751,6 +814,7 @@ export const ClientRecordSchema = z.object({
   secret: z.string(),
   security: z.string(),
   subId: z.string(),
+  subMigrationUrl: z.string().optional(),
   tgId: z.number().int(),
   totalGB: z.number().int(),
   trafficReset: z.string(),
@@ -805,6 +869,7 @@ export const ClientSlimSchema = z.object({
   resetMax: z.number().int(),
   resetWeekday: z.number().int(),
   subId: z.string(),
+  subMigrationUrl: z.string().optional(),
   totalGB: z.number().int(),
   traffic: z.lazy(() => ClientTrafficSchema).nullable().optional(),
   updatedAt: z.number().int(),

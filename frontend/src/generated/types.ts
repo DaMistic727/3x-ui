@@ -643,6 +643,64 @@ export interface ClientInbound {
   inboundId: number;
 }
 
+export interface ClientMigrationApplyResponse {
+  cleared: number;
+  mode: string;
+  unchanged: number;
+  unmatchedCount: number;
+  updated: number;
+}
+
+export interface ClientMigrationMappingEntry {
+  subId: string;
+  url: string;
+}
+
+export interface ClientMigrationPreviewItem {
+  currentUrl?: string;
+  duplicateUrl?: boolean;
+  email?: string;
+  reason?: string;
+  resolvedUrl?: string;
+  sharedSubId?: boolean;
+  status: string;
+  subId?: string;
+  targetUrl?: string;
+}
+
+export interface ClientMigrationPreviewResponse {
+  canApply: boolean;
+  clearCount: number;
+  duplicateUrlCount: number;
+  duplicateUrls?: string[];
+  globalNewDomain?: string;
+  globalNewUrl?: string;
+  invalidCount: number;
+  items: ClientMigrationPreviewItem[];
+  mode: string;
+  previewToken?: string;
+  readyCount: number;
+  scope?: string;
+  totalItems: number;
+  totalTargeted: number;
+  truncated: boolean;
+  unchangedCount: number;
+  unmatchedCount: number;
+  warnings?: string[];
+}
+
+export interface ClientMigrationRequest {
+  allowDuplicateUrls?: boolean;
+  emails?: string[];
+  entries?: ClientMigrationMappingEntry[];
+  importData?: string;
+  importFormat?: string;
+  mode: string;
+  previewToken?: string;
+  scope?: string;
+  url?: string;
+}
+
 export interface ClientNodeApplyOutcome {
   nodeId: number;
   reason?: string;
@@ -702,6 +760,7 @@ export interface ClientRecord {
   secret: string;
   security: string;
   subId: string;
+  subMigrationUrl?: string;
   tgId: number;
   totalGB: number;
   trafficReset: string;
@@ -752,6 +811,7 @@ export interface ClientSlim {
   resetMax: number;
   resetWeekday: number;
   subId: string;
+  subMigrationUrl?: string;
   totalGB: number;
   traffic?: ClientTraffic | null;
   updatedAt: number;

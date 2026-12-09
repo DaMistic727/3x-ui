@@ -1007,6 +1007,9 @@ func (a *SUBController) isHappManaged(c *gin.Context) bool {
 func (a *SUBController) happConfigForRequest(metadata renderedSubMetadata) HappConfig {
 	cfg := a.happConfig
 	cfg.NewUrl = metadata.HappNewURL
+	if metadata.HappNewURLOverridden {
+		cfg.NewDomain = ""
+	}
 	cfg.FallbackUrl = metadata.HappFallbackURL
 	return cfg
 }

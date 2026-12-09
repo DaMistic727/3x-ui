@@ -215,6 +215,29 @@ Raw, JSON, and Clash responses:
   subscription URL used by Happ when the primary URL is unreachable. Supports
   the same tokens, escaping, and fail-closed validation as `New-Url`.
 
+#### Per-client and bulk subscription migration
+
+From the **Clients** page, you can assign a per-client `New-Url` override
+(`subMigrationUrl`) to a single client, selected clients, or all clients:
+
+- **Individual URL or template** — set an arbitrary destination URL (for example
+  a Remnawave subscription link) or a template using client identity variables
+  (`{{SUB_ID}}`, `{{EMAIL}}`, `{{ID}}`, `{{SHORT_ID}}`, `{{TELEGRAM_ID}}`).
+- **CSV / JSON mapping import** — bulk-map existing `Sub ID` values to new URLs
+  by pasting or uploading CSV (`subId,url`) or JSON
+  (`{"oldSubId": "https://..."}` or `[{"subId": "...", "url": "..."}]`).
+- **Preview, confirmation, and clearing** — every assignment or clear operation
+  requires an explicit target scope and a confirmed preview token bound to the
+  exact resolved plan (blocking stale previews, duplicate resolved URLs across
+  different subscribers unless explicitly confirmed, and keeping clients sharing
+  the same `Sub ID` synchronized across both assignment and clearing).
+- **Precedence and non-destructive behavior** — a client's `subMigrationUrl`
+  takes priority over global `subHappNewUrl` and `subHappNewDomain` (failing
+  closed without falling back to global headers if its template cannot resolve).
+  Existing `Sub ID` values, connection configs, and old endpoints stay unchanged,
+  no Xray restart is required, and Happ migrates automatically on its next
+  subscription refresh.
+
 ## Custom page templates
 
 Point `subThemeDir` at a folder containing a custom info-page template to brand

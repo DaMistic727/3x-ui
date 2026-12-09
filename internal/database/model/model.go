@@ -1047,6 +1047,7 @@ type ClientRecord struct {
 	Id                int               `json:"id" gorm:"primaryKey;autoIncrement"`
 	Email             string            `json:"email" gorm:"uniqueIndex;not null"`
 	SubID             string            `json:"subId" gorm:"index;column:sub_id"`
+	SubMigrationUrl   string            `json:"subMigrationUrl,omitempty" gorm:"column:sub_migration_url;type:text;default:''"`
 	UUID              string            `json:"uuid" gorm:"column:uuid"`
 	Password          string            `json:"password"`
 	Auth              string            `json:"auth"`
@@ -1642,6 +1643,11 @@ func MergeClientRecord(existing *ClientRecord, incoming *ClientRecord) []ClientM
 		if incomingNewer || existing.SubID == "" {
 			existing.SubID = incoming.SubID
 			keepSecret("subId")
+		}
+	}
+	if existing.SubMigrationUrl != incoming.SubMigrationUrl && incoming.SubMigrationUrl != "" {
+		if incomingNewer || existing.SubMigrationUrl == "" {
+			existing.SubMigrationUrl = incoming.SubMigrationUrl
 		}
 	}
 	if existing.TotalGB != incoming.TotalGB {

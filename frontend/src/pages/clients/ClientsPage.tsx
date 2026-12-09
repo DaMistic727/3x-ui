@@ -46,6 +46,7 @@ import {
   SearchOutlined,
   SortAscendingOutlined,
   StopOutlined,
+  SwapOutlined,
   TagsOutlined,
   TeamOutlined,
   UploadOutlined,
@@ -90,6 +91,7 @@ const SubLinksModal = lazy(() => import('./SubLinksModal'));
 const BulkAddToGroupModal = lazy(() => import('./BulkAddToGroupModal'));
 const BulkAttachInboundsModal = lazy(() => import('./BulkAttachInboundsModal'));
 const BulkDetachInboundsModal = lazy(() => import('./BulkDetachInboundsModal'));
+const ClientMigrationModal = lazy(() => import('./ClientMigrationModal'));
 const TextModal = lazy(() => import('@/components/feedback/TextModal'));
 const PromptModal = lazy(() => import('@/components/feedback/PromptModal'));
 import { ClientInboundChips, ClientRowActions } from './RowCells';
@@ -370,6 +372,8 @@ export default function ClientsPage() {
     exportClients,
     importClients,
     setEnable,
+    previewMigration,
+    applyMigration,
     clientSpeed,
     applyTrafficEvent,
     applyClientStatsEvent,
@@ -417,6 +421,8 @@ export default function ClientsPage() {
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false);
   const [bulkAttachOpen, setBulkAttachOpen] = useState(false);
   const [bulkDetachOpen, setBulkDetachOpen] = useState(false);
+  const [migrationOpen, setMigrationOpen] = useState(false);
+  const [migrationEmail, setMigrationEmail] = useState<string | null>(null);
 
   const [textOpen, setTextOpen] = useState(false);
   const [textTitle, setTextTitle] = useState('');
@@ -797,6 +803,18 @@ export default function ClientsPage() {
     [hydrate],
   );
 
+  const migrationClient = migrationEmail ? (clientsByEmail.get(migrationEmail) ?? null) : null;
+
+  const onMigrateClient = useCallback((email: string) => {
+    setMigrationEmail(email);
+    setMigrationOpen(true);
+  }, []);
+
+  const onOpenBulkMigration = useCallback(() => {
+    setMigrationEmail(null);
+    setMigrationOpen(true);
+  }, []);
+
   const [refreshing, setRefreshing] = useState(false);
   const onRefreshClick = useCallback(async () => {
     setRefreshing(true);
@@ -1152,6 +1170,23 @@ export default function ClientsPage() {
               <span className="sub" title={record.subId}>
                 {record.subId}
               </span>
+            )}
+            {record.subMigrationUrl && (
+              <Tooltip title={record.subMigrationUrl}>
+                <Tag
+                  color="purple"
+                  style={{ margin: '2px 0 0', width: 'fit-content', cursor: 'pointer' }}
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMigrateClient(record.email);
+                  }}
+                  onKeyDown={activateOnKey(() => onMigrateClient(record.email))}
+                >
+                  <SwapOutlined aria-hidden /> {t('pages.clients.migration.activeTag')}
+                </Tag>
+              </Tooltip>
             )}
             <ClientCardComment comment={record.comment} className="sub" />
           </div>
@@ -1517,6 +1552,12 @@ export default function ClientsPage() {
                                         label: t('pages.clients.subLinks'),
                                         onClick: () => setSubLinksOpen(true),
                                       },
+                                      {
+                                        key: 'migrateSelected',
+                                        icon: <SwapOutlined aria-hidden />,
+                                        label: t('pages.clients.migration.action'),
+                                        onClick: onOpenBulkMigration,
+                                      },
                                     ]
                                   : [
                                       {
@@ -1524,6 +1565,12 @@ export default function ClientsPage() {
                                         icon: <UsergroupAddOutlined aria-hidden />,
                                         label: t('pages.clients.bulk'),
                                         onClick: () => setBulkAddOpen(true),
+                                      },
+                                      {
+                                        key: 'migrateAll',
+                                        icon: <SwapOutlined aria-hidden />,
+                                        label: t('pages.clients.migration.bulkAction'),
+                                        onClick: onOpenBulkMigration,
                                       },
                                       {
                                         key: 'export',
@@ -1846,6 +1893,18 @@ export default function ClientsPage() {
                                         {t('depletingSoon')}
                                       </Tag>
                                     )}
+                                    {row.subMigrationUrl && (
+                                      <Tooltip title={row.subMigrationUrl}>
+                                        <Tag
+                                          color="purple"
+                                          className="status-tag"
+                                          style={{ cursor: 'pointer' }}
+                                          onClick={() => onMigrateClient(row.email)}
+                                        >
+                                          {t('pages.clients.migration.activeTag')}
+                                        </Tag>
+                                      </Tooltip>
+                                    )}
                                     <div className="card-actions">
                                       <Tooltip title={t('pages.clients.clientInfo')}>
                                         <Button
@@ -1878,6 +1937,16 @@ export default function ClientsPage() {
                                                 </>
                                               ),
                                               onClick: () => onShowQr(row.email),
+                                            },
+                                            {
+                                              key: 'migrate',
+                                              label: (
+                                                <>
+                                                  <SwapOutlined aria-hidden />{' '}
+                                                  {t('pages.clients.migration.action')}
+                                                </>
+                                              ),
+                                              onClick: () => onMigrateClient(row.email),
                                             },
                                             {
                                               key: 'reset',
@@ -1979,6 +2048,7 @@ export default function ClientsPage() {
             subSettings={subSettings}
             hosts={hosts}
             onOpenChange={setInfoOpen}
+            onMigrate={onMigrateClient}
           />
         </LazyMount>
         <LazyMount when={qrOpen}>
@@ -2078,6 +2148,34 @@ export default function ClientsPage() {
                 return msg.obj ?? { detached: [], skipped: [], errors: [] };
               }
               return null;
+            }}
+          />
+        </LazyMount>
+        <LazyMount when={migrationOpen}>
+          <ClientMigrationModal
+            open={migrationOpen}
+            singleClient={migrationClient}
+            selectedEmails={selectedRowKeys}
+            totalClients={total}
+            onOpenChange={(next) => {
+              setMigrationOpen(next);
+              if (!next) setMigrationEmail(null);
+            }}
+            onPreview={previewMigration}
+            onApply={applyMigration}
+            onApplied={(res) => {
+              if (!migrationClient && selectedRowKeys.length > 0) {
+                setSelectedRowKeys([]);
+              }
+              if (res.mode === 'clear') {
+                messageApi.success(
+                  t('pages.clients.migration.toastCleared', { count: res.cleared }),
+                );
+              } else {
+                messageApi.success(
+                  t('pages.clients.migration.toastApplied', { count: res.updated }),
+                );
+              }
             }}
           />
         </LazyMount>

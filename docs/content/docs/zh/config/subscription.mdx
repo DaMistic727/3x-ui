@@ -93,6 +93,15 @@ Clash 格式自动识别默认使用 `(?i)(clash|mihomo|rabbit-hole)` 匹配器�
 - **`New-Url`**（`subHappNewUrl`）— 完整的 `http://` 或 `https://` 新订阅 URL。支持客户端身份令牌（`{{EMAIL}}`、`{{ID}}`、`{{SHORT_ID}}`、`{{SUB_ID}}`、`{{TELEGRAM_ID}}`）并按路径和查询参数上下文分别进行 URL 转义，例如 `https://new.example.com/sub/{{SUB_ID}}`。若某个客户端的令牌解析为空或生成无效 URL，则跳过该响应头。
 - **`Fallback-Url`**（`subHappFallbackUrl`）— 主订阅地址不可达时使用的备用 `http://` 或 `https://` 订阅 URL，支持与 `New-Url` 相同的令牌、上下文转义与安全校验。
 
+#### 单客户端与批量订阅迁移
+
+在 **客户端** 页面中，可为单个、已选或全部客户端分配独立的 `New-Url` 覆盖（`subMigrationUrl`）：
+
+- **自定义 URL 或模板** — 指定任意目标订阅链接（例如 Remnawave 订阅地址）或包含客户端身份变量（`{{SUB_ID}}`、`{{EMAIL}}`、`{{ID}}`、`{{SHORT_ID}}`、`{{TELEGRAM_ID}}`）的统一模板。
+- **CSV / JSON 批量导入** — 通过粘贴或上传 CSV（`subId,url`）或 JSON（`{"oldSubId": "https://..."}` / `[{"subId": "...", "url": "..."}]`），将旧 `Sub ID` 批量映射到新 URL。
+- **预览、确认与清除** — 每次设置或清除均需明确选择目标范围，并通过绑定到精确方案的预览确认令牌原子化应用（防止过期预览、默认拦截不同订阅者解析为相同 URL 的冲突，并同步更新或清除共享同一 `Sub ID` 的所有记录）。
+- **优先级与无损迁移** — 客户端级 `subMigrationUrl` 优先于全局 `subHappNewUrl` 和 `subHappNewDomain`（模板无法解析时安全跳过，不会回退到全局响应头）。原有 `Sub ID`、连接配置与旧端点保持不变，无需重启 Xray，Happ 将在下次刷新订阅时自动迁移。
+
 ## 自定义页面模板
 
 将 `subThemeDir` 指向一个包含自定义信息页模板的文件夹，即可为 HTML 订阅页面定制品牌。每条链接上的客户端备注完全支持模板化 —— 参见[分享链接 → 备注变量](/docs/config/share-links#remark-template-variables)。

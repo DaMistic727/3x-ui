@@ -2689,6 +2689,235 @@ export const SCHEMAS: Record<string, unknown> = {
     ],
     "type": "object"
   },
+  "ClientMigrationApplyResponse": {
+    "properties": {
+      "cleared": {
+        "example": 0,
+        "type": "integer"
+      },
+      "mode": {
+        "example": "template",
+        "type": "string"
+      },
+      "unchanged": {
+        "example": 0,
+        "type": "integer"
+      },
+      "unmatchedCount": {
+        "example": 0,
+        "type": "integer"
+      },
+      "updated": {
+        "example": 2,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "cleared",
+      "mode",
+      "unchanged",
+      "unmatchedCount",
+      "updated"
+    ],
+    "type": "object"
+  },
+  "ClientMigrationMappingEntry": {
+    "properties": {
+      "subId": {
+        "example": "abcd1234",
+        "type": "string"
+      },
+      "url": {
+        "example": "https://remna.example.com/api/sub/token",
+        "type": "string"
+      }
+    },
+    "required": [
+      "subId",
+      "url"
+    ],
+    "type": "object"
+  },
+  "ClientMigrationPreviewItem": {
+    "properties": {
+      "currentUrl": {
+        "type": "string"
+      },
+      "duplicateUrl": {
+        "type": "boolean"
+      },
+      "email": {
+        "example": "alice@example.com",
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "resolvedUrl": {
+        "type": "string"
+      },
+      "sharedSubId": {
+        "type": "boolean"
+      },
+      "status": {
+        "example": "ready",
+        "type": "string"
+      },
+      "subId": {
+        "example": "abcd1234",
+        "type": "string"
+      },
+      "targetUrl": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "status"
+    ],
+    "type": "object"
+  },
+  "ClientMigrationPreviewResponse": {
+    "properties": {
+      "canApply": {
+        "example": true,
+        "type": "boolean"
+      },
+      "clearCount": {
+        "example": 0,
+        "type": "integer"
+      },
+      "duplicateUrlCount": {
+        "example": 0,
+        "type": "integer"
+      },
+      "duplicateUrls": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "globalNewDomain": {
+        "type": "string"
+      },
+      "globalNewUrl": {
+        "type": "string"
+      },
+      "invalidCount": {
+        "example": 0,
+        "type": "integer"
+      },
+      "items": {
+        "items": {
+          "$ref": "#/components/schemas/ClientMigrationPreviewItem"
+        },
+        "type": "array"
+      },
+      "mode": {
+        "example": "template",
+        "type": "string"
+      },
+      "previewToken": {
+        "type": "string"
+      },
+      "readyCount": {
+        "example": 2,
+        "type": "integer"
+      },
+      "scope": {
+        "example": "selected",
+        "type": "string"
+      },
+      "totalItems": {
+        "example": 2,
+        "type": "integer"
+      },
+      "totalTargeted": {
+        "example": 2,
+        "type": "integer"
+      },
+      "truncated": {
+        "example": false,
+        "type": "boolean"
+      },
+      "unchangedCount": {
+        "example": 0,
+        "type": "integer"
+      },
+      "unmatchedCount": {
+        "example": 0,
+        "type": "integer"
+      },
+      "warnings": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "canApply",
+      "clearCount",
+      "duplicateUrlCount",
+      "invalidCount",
+      "items",
+      "mode",
+      "readyCount",
+      "totalItems",
+      "totalTargeted",
+      "truncated",
+      "unchangedCount",
+      "unmatchedCount"
+    ],
+    "type": "object"
+  },
+  "ClientMigrationRequest": {
+    "properties": {
+      "allowDuplicateUrls": {
+        "type": "boolean"
+      },
+      "emails": {
+        "example": [
+          "alice@example.com"
+        ],
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "entries": {
+        "items": {
+          "$ref": "#/components/schemas/ClientMigrationMappingEntry"
+        },
+        "type": "array"
+      },
+      "importData": {
+        "type": "string"
+      },
+      "importFormat": {
+        "example": "auto",
+        "type": "string"
+      },
+      "mode": {
+        "example": "template",
+        "type": "string"
+      },
+      "previewToken": {
+        "type": "string"
+      },
+      "scope": {
+        "example": "selected",
+        "type": "string"
+      },
+      "url": {
+        "example": "https://new.example.com/sub/{{SUB_ID}}",
+        "type": "string"
+      }
+    },
+    "required": [
+      "mode"
+    ],
+    "type": "object"
+  },
   "ClientNodeApplyOutcome": {
     "properties": {
       "nodeId": {
@@ -2910,6 +3139,9 @@ export const SCHEMAS: Record<string, unknown> = {
         "type": "string"
       },
       "subId": {
+        "type": "string"
+      },
+      "subMigrationUrl": {
         "type": "string"
       },
       "tgId": {
@@ -3149,6 +3381,10 @@ export const SCHEMAS: Record<string, unknown> = {
       },
       "subId": {
         "example": "abcd1234",
+        "type": "string"
+      },
+      "subMigrationUrl": {
+        "example": "https://new.example.com/sub/{{SUB_ID}}",
         "type": "string"
       },
       "totalGB": {

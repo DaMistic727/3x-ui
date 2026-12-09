@@ -175,6 +175,59 @@ func ValidateHappMigrationURLTemplate(raw string) (string, error) {
 	return normalized, nil
 }
 
+// RenderHappMigrationURL expands Happ New-Url / Fallback-Url templates using path- vs
+// query-aware escaping and fails closed on unknown, empty or invalid rendered URLs.
+func RenderHappMigrationURL(template string, lookup func(token string) string) (string, error) {
+	if strings.Trim(template, " ") == "" {
+		return "", errors.New("migration URL is empty")
+	}
+	rendered := template
+	if strings.Contains(template, "{") {
+		matches := subMetadataVarRe.FindAllStringSubmatchIndex(template, -1)
+		var out strings.Builder
+		start := 0
+		for _, m := range matches {
+			token := template[m[2]:m[3]]
+			if !SubMetadataPlaceholderTokens[token] {
+				return "", NewError("unsupported template variable:", template[m[0]:m[1]])
+			}
+			val := ""
+			if lookup != nil {
+				val = lookup(token)
+			}
+			if val == "" {
+				return "", NewError("missing value for template variable:", template[m[0]:m[1]])
+			}
+			out.WriteString(template[start:m[0]])
+			out.WriteString(escapeMigrationURLToken(template[:m[0]], val))
+			start = m[1]
+		}
+		out.WriteString(template[start:])
+		rendered = out.String()
+	}
+	validated, err := ValidateHappMigrationURL(rendered)
+	if err != nil {
+		return "", err
+	}
+	if validated == "" {
+		return "", errors.New("migration URL is empty")
+	}
+	return validated, nil
+}
+
+func escapeMigrationURLToken(prefix, value string) string {
+	if hash := strings.IndexByte(prefix, '#'); hash >= 0 {
+		if strings.IndexByte(prefix[hash+1:], '?') >= 0 {
+			return url.QueryEscape(value)
+		}
+		return url.PathEscape(value)
+	}
+	if strings.IndexByte(prefix, '?') >= 0 {
+		return url.QueryEscape(value)
+	}
+	return url.PathEscape(value)
+}
+
 func hasControlChar(s string) bool {
 	return strings.IndexFunc(s, unicode.IsControl) >= 0
 }

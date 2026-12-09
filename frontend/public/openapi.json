@@ -2715,6 +2715,235 @@
         ],
         "type": "object"
       },
+      "ClientMigrationApplyResponse": {
+        "properties": {
+          "cleared": {
+            "example": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "example": "template",
+            "type": "string"
+          },
+          "unchanged": {
+            "example": 0,
+            "type": "integer"
+          },
+          "unmatchedCount": {
+            "example": 0,
+            "type": "integer"
+          },
+          "updated": {
+            "example": 2,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cleared",
+          "mode",
+          "unchanged",
+          "unmatchedCount",
+          "updated"
+        ],
+        "type": "object"
+      },
+      "ClientMigrationMappingEntry": {
+        "properties": {
+          "subId": {
+            "example": "abcd1234",
+            "type": "string"
+          },
+          "url": {
+            "example": "https://remna.example.com/api/sub/token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subId",
+          "url"
+        ],
+        "type": "object"
+      },
+      "ClientMigrationPreviewItem": {
+        "properties": {
+          "currentUrl": {
+            "type": "string"
+          },
+          "duplicateUrl": {
+            "type": "boolean"
+          },
+          "email": {
+            "example": "alice@example.com",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "resolvedUrl": {
+            "type": "string"
+          },
+          "sharedSubId": {
+            "type": "boolean"
+          },
+          "status": {
+            "example": "ready",
+            "type": "string"
+          },
+          "subId": {
+            "example": "abcd1234",
+            "type": "string"
+          },
+          "targetUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "ClientMigrationPreviewResponse": {
+        "properties": {
+          "canApply": {
+            "example": true,
+            "type": "boolean"
+          },
+          "clearCount": {
+            "example": 0,
+            "type": "integer"
+          },
+          "duplicateUrlCount": {
+            "example": 0,
+            "type": "integer"
+          },
+          "duplicateUrls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "globalNewDomain": {
+            "type": "string"
+          },
+          "globalNewUrl": {
+            "type": "string"
+          },
+          "invalidCount": {
+            "example": 0,
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClientMigrationPreviewItem"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "example": "template",
+            "type": "string"
+          },
+          "previewToken": {
+            "type": "string"
+          },
+          "readyCount": {
+            "example": 2,
+            "type": "integer"
+          },
+          "scope": {
+            "example": "selected",
+            "type": "string"
+          },
+          "totalItems": {
+            "example": 2,
+            "type": "integer"
+          },
+          "totalTargeted": {
+            "example": 2,
+            "type": "integer"
+          },
+          "truncated": {
+            "example": false,
+            "type": "boolean"
+          },
+          "unchangedCount": {
+            "example": 0,
+            "type": "integer"
+          },
+          "unmatchedCount": {
+            "example": 0,
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "canApply",
+          "clearCount",
+          "duplicateUrlCount",
+          "invalidCount",
+          "items",
+          "mode",
+          "readyCount",
+          "totalItems",
+          "totalTargeted",
+          "truncated",
+          "unchangedCount",
+          "unmatchedCount"
+        ],
+        "type": "object"
+      },
+      "ClientMigrationRequest": {
+        "properties": {
+          "allowDuplicateUrls": {
+            "type": "boolean"
+          },
+          "emails": {
+            "example": [
+              "alice@example.com"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ClientMigrationMappingEntry"
+            },
+            "type": "array"
+          },
+          "importData": {
+            "type": "string"
+          },
+          "importFormat": {
+            "example": "auto",
+            "type": "string"
+          },
+          "mode": {
+            "example": "template",
+            "type": "string"
+          },
+          "previewToken": {
+            "type": "string"
+          },
+          "scope": {
+            "example": "selected",
+            "type": "string"
+          },
+          "url": {
+            "example": "https://new.example.com/sub/{{SUB_ID}}",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
       "ClientNodeApplyOutcome": {
         "properties": {
           "nodeId": {
@@ -2936,6 +3165,9 @@
             "type": "string"
           },
           "subId": {
+            "type": "string"
+          },
+          "subMigrationUrl": {
             "type": "string"
           },
           "tgId": {
@@ -3175,6 +3407,10 @@
           },
           "subId": {
             "example": "abcd1234",
+            "type": "string"
+          },
+          "subMigrationUrl": {
+            "example": "https://new.example.com/sub/{{SUB_ID}}",
             "type": "string"
           },
           "totalGB": {
@@ -12688,6 +12924,7 @@
                         "resetMax": 0,
                         "resetWeekday": 0,
                         "subId": "abcd1234",
+                        "subMigrationUrl": "https://new.example.com/sub/{{SUB_ID}}",
                         "totalGB": 53687091200,
                         "traffic": null,
                         "updatedAt": 1735100000000
@@ -15764,6 +16001,153 @@
                   "success": true,
                   "obj": {
                     "affected": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/clients/migration/preview": {
+      "post": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "Dry-run preview for per-client and bulk Happ subscription migration. Requires an explicit scope (\"selected\" or \"all\") for template/clear modes, expands shared Sub IDs to keep subscription delivery consistent, detects duplicate resolved URLs across distinct subscribers, and returns a previewToken bound to the exact plan.",
+        "operationId": "post_panel_api_clients_migration_preview",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientMigrationRequest"
+              },
+              "example": {
+                "mode": "template",
+                "scope": "selected",
+                "emails": [
+                  "alice@example.com"
+                ],
+                "url": "https://new.example.com/sub/{{SUB_ID}}"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {
+                      "$ref": "#/components/schemas/ClientMigrationPreviewResponse"
+                    }
+                  }
+                },
+                "example": {
+                  "success": true,
+                  "obj": {
+                    "canApply": true,
+                    "clearCount": 0,
+                    "duplicateUrlCount": 0,
+                    "duplicateUrls": [
+                      ""
+                    ],
+                    "globalNewDomain": "",
+                    "globalNewUrl": "",
+                    "invalidCount": 0,
+                    "items": [
+                      {
+                        "currentUrl": "",
+                        "duplicateUrl": false,
+                        "email": "alice@example.com",
+                        "reason": "",
+                        "resolvedUrl": "",
+                        "sharedSubId": false,
+                        "status": "ready",
+                        "subId": "abcd1234",
+                        "targetUrl": ""
+                      }
+                    ],
+                    "mode": "template",
+                    "previewToken": "",
+                    "readyCount": 2,
+                    "scope": "selected",
+                    "totalItems": 2,
+                    "totalTargeted": 2,
+                    "truncated": false,
+                    "unchangedCount": 0,
+                    "unmatchedCount": 0,
+                    "warnings": [
+                      ""
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/clients/migration/apply": {
+      "post": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "Atomically assign or clear per-client Happ New-Url overrides after verifying the confirmed previewToken against locked client rows. Preserves existing Sub IDs and inbound configurations with zero Xray restarts; overrides take precedence over global Happ New-Url and New-Domain.",
+        "operationId": "post_panel_api_clients_migration_apply",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientMigrationRequest"
+              },
+              "example": {
+                "mode": "mapping",
+                "importFormat": "csv",
+                "importData": "subId,url\nabcd1234,https://remna.example.com/api/sub/token",
+                "previewToken": "<token-from-preview>"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {
+                      "$ref": "#/components/schemas/ClientMigrationApplyResponse"
+                    }
+                  }
+                },
+                "example": {
+                  "success": true,
+                  "obj": {
+                    "cleared": 0,
+                    "mode": "template",
+                    "unchanged": 0,
+                    "unmatchedCount": 0,
+                    "updated": 2
                   }
                 }
               }

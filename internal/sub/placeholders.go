@@ -5,8 +5,6 @@ import (
 	"net/url"
 	"strings"
 
-	"gorm.io/gorm"
-
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
@@ -22,12 +20,13 @@ type subPlaceholderData struct {
 }
 
 type renderedSubMetadata struct {
-	Title           string
-	SupportURL      string
-	ProfileURL      string
-	Announce        string
-	HappNewURL      string
-	HappFallbackURL string
+	Title                string
+	SupportURL           string
+	ProfileURL           string
+	Announce             string
+	HappNewURL           string
+	HappNewURLOverridden bool
+	HappFallbackURL      string
 }
 
 func placeholderRemarkContext(data subPlaceholderData) remarkContext {
@@ -69,50 +68,17 @@ func expandSubMetadataVars(template string, ctx remarkContext, escape bool) stri
 	})
 }
 
-// renderHappMigrationURL expands Happ New-Url / Fallback-Url templates with path- vs
-// query-aware escaping and fails closed on unknown, empty or invalid rendered URLs.
+// renderHappMigrationURL expands Happ New-Url / Fallback-Url templates via the
+// shared validator and fails closed on unknown, empty or invalid rendered URLs.
 func renderHappMigrationURL(template string, data subPlaceholderData) (string, bool) {
-	if strings.Trim(template, " ") == "" {
+	ctx := placeholderRemarkContext(data)
+	rendered, err := common.RenderHappMigrationURL(template, func(token string) string {
+		return remarkVarValue(token, ctx)
+	})
+	if err != nil || rendered == "" {
 		return "", false
 	}
-	if strings.Contains(template, "{") {
-		ctx := placeholderRemarkContext(data)
-		tokens := remarkTokens(template)
-		var out strings.Builder
-		start := 0
-		for _, tok := range tokens {
-			if !subMetadataTokens[tok.name] {
-				return "", false
-			}
-			val := remarkVarValue(tok.name, ctx)
-			if val == "" {
-				return "", false
-			}
-			out.WriteString(template[start:tok.start])
-			out.WriteString(escapeMigrationURLToken(template[:tok.start], val))
-			start = tok.end
-		}
-		out.WriteString(template[start:])
-		template = out.String()
-	}
-	validated, err := common.ValidateHappMigrationURL(template)
-	if err != nil || validated == "" {
-		return "", false
-	}
-	return validated, true
-}
-
-func escapeMigrationURLToken(prefix, value string) string {
-	if hash := strings.IndexByte(prefix, '#'); hash >= 0 {
-		if strings.IndexByte(prefix[hash+1:], '?') >= 0 {
-			return url.QueryEscape(value)
-		}
-		return url.PathEscape(value)
-	}
-	if strings.IndexByte(prefix, '?') >= 0 {
-		return url.QueryEscape(value)
-	}
-	return url.PathEscape(value)
+	return rendered, true
 }
 
 // subMetadataNeedsClientContext reports whether any configured template needs a
@@ -144,13 +110,36 @@ func (a *SUBController) metadataForSubRequestForClient(getSubReq func() *SubServ
 		profileURL = strings.TrimSpace(a.subProfileUrl)
 	}
 	var happNewURL, happFallbackURL string
+	var happNewURLOverridden bool
+	var context remarkContext
+	var hasContext bool
 	if includeHapp && a.happConfig.AutoDetect {
 		happNewURL = a.happConfig.NewUrl
 		happFallbackURL = a.happConfig.FallbackUrl
+		if subID != "" && getSubReq != nil {
+			if subReq := getSubReq(); subReq != nil {
+				state, ok, err := subReq.subscriptionClientMigrationStateBySubID(subID)
+				if err != nil {
+					// Fail closed on DB read errors instead of falling back to global migration headers.
+					logger.Warning("sub: load client record for subscription metadata:", err)
+					happNewURL = ""
+					happNewURLOverridden = true
+				} else if ok {
+					context = remarkContext{client: *state.canonical.ToClient()}
+					hasContext = true
+					if state.conflict {
+						logger.Warning("sub: conflicting per-client migration URLs for sub_id:", subID)
+						happNewURL = ""
+						happNewURLOverridden = true
+					} else if state.overrideURL != "" {
+						happNewURL = state.overrideURL
+						happNewURLOverridden = true
+					}
+				}
+			}
+		}
 	}
-	var context remarkContext
-	var hasContext bool
-	if subMetadataNeedsClientContext(a.subTitle, a.subSupportUrl, profileURL, a.subAnnounce, happNewURL, happFallbackURL) {
+	if !hasContext && subMetadataNeedsClientContext(a.subTitle, a.subSupportUrl, profileURL, a.subAnnounce, happNewURL, happFallbackURL) {
 		var err error
 		subReq := getSubReq()
 		context, hasContext, err = subReq.subscriptionTemplateContextBySubID(subID)
@@ -165,26 +154,49 @@ func (a *SUBController) metadataForSubRequestForClient(getSubReq func() *SubServ
 	renderedNewURL, _ := renderHappMigrationURL(happNewURL, data)
 	renderedFallbackURL, _ := renderHappMigrationURL(happFallbackURL, data)
 	return renderedSubMetadata{
-		Title:           renderSubPlaceholders(a.subTitle, data),
-		SupportURL:      renderSubPlaceholders(a.subSupportUrl, escapedData),
-		ProfileURL:      profileURL,
-		Announce:        renderSubPlaceholders(a.subAnnounce, data),
-		HappNewURL:      renderedNewURL,
-		HappFallbackURL: renderedFallbackURL,
+		Title:                renderSubPlaceholders(a.subTitle, data),
+		SupportURL:           renderSubPlaceholders(a.subSupportUrl, escapedData),
+		ProfileURL:           profileURL,
+		Announce:             renderSubPlaceholders(a.subAnnounce, data),
+		HappNewURL:           renderedNewURL,
+		HappNewURLOverridden: happNewURLOverridden,
+		HappFallbackURL:      renderedFallbackURL,
 	}
 }
 
-func (s *SubService) subscriptionTemplateContextBySubID(subID string) (remarkContext, bool, error) {
+type subClientMigrationState struct {
+	canonical   model.ClientRecord
+	overrideURL string
+	conflict    bool
+}
+
+func (s *SubService) subscriptionClientMigrationStateBySubID(subID string) (subClientMigrationState, bool, error) {
 	if subID == "" {
-		return remarkContext{}, false, nil
+		return subClientMigrationState{}, false, nil
 	}
-	var rec model.ClientRecord
-	err := database.GetDB().Where("sub_id = ?", subID).Order("id ASC").First(&rec).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return remarkContext{}, false, nil
+	db := database.GetDB()
+	if db == nil {
+		return subClientMigrationState{}, false, errors.New("database is not initialized")
 	}
-	if err != nil {
+	var rows []model.ClientRecord
+	if err := db.Where("sub_id = ?", subID).Order("id ASC").Find(&rows).Error; err != nil {
+		return subClientMigrationState{}, false, err
+	}
+	canonical, overrideURL, conflict, ok := service.ResolveSubMigrationState(rows)
+	if !ok {
+		return subClientMigrationState{}, false, nil
+	}
+	return subClientMigrationState{
+		canonical:   canonical,
+		overrideURL: overrideURL,
+		conflict:    conflict,
+	}, true, nil
+}
+
+func (s *SubService) subscriptionTemplateContextBySubID(subID string) (remarkContext, bool, error) {
+	state, ok, err := s.subscriptionClientMigrationStateBySubID(subID)
+	if err != nil || !ok {
 		return remarkContext{}, false, err
 	}
-	return remarkContext{client: *rec.ToClient()}, true, nil
+	return remarkContext{client: *state.canonical.ToClient()}, true, nil
 }

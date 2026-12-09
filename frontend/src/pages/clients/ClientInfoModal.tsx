@@ -9,6 +9,7 @@ import {
   EyeOutlined,
   QrcodeOutlined,
   ReloadOutlined,
+  SwapOutlined,
 } from '@ant-design/icons';
 
 import { ClipboardManager, FileManager, HttpUtil, IntlUtil, SizeFormatter } from '@/utils';
@@ -72,6 +73,7 @@ interface ClientInfoModalProps {
   subSettings?: SubSettings;
   hosts?: HostRecord[];
   onOpenChange: (open: boolean) => void;
+  onMigrate?: (email: string) => void;
 }
 
 const NO_HOSTS: HostRecord[] = [];
@@ -106,6 +108,7 @@ export default function ClientInfoModal({
   subSettings = DEFAULT_SUB,
   hosts = NO_HOSTS,
   onOpenChange,
+  onMigrate,
 }: ClientInfoModalProps) {
   const { datepicker } = useDatepicker();
   const { t } = useTranslation();
@@ -358,8 +361,38 @@ export default function ClientInfoModal({
                         onClick={() => copyValue(client.subId!)}
                       />
                     )}
+                    {onMigrate && (
+                      <Button
+                        size="small"
+                        type="link"
+                        icon={<SwapOutlined aria-hidden />}
+                        onClick={() => {
+                          onOpenChange(false);
+                          onMigrate(client.email);
+                        }}
+                      >
+                        {t('pages.clients.migration.action')}
+                      </Button>
+                    )}
                   </td>
                 </tr>
+                {client.subMigrationUrl && (
+                  <tr>
+                    <td>{t('pages.clients.migration.infoLabel')}</td>
+                    <td>
+                      <Tag color="purple" className="info-large-tag">
+                        {client.subMigrationUrl}
+                      </Tag>
+                      <Button
+                        size="small"
+                        type="text"
+                        icon={<CopyOutlined aria-hidden />}
+                        aria-label={t('copy')}
+                        onClick={() => copyValue(client.subMigrationUrl!)}
+                      />
+                    </td>
+                  </tr>
+                )}
                 {client.uuid && (
                   <tr>
                     <td>{t('pages.clients.uuid')}</td>
