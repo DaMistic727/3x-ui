@@ -27,6 +27,7 @@ export const ClientRecordSchema = z
     id: z.number().optional(),
     email: z.string(),
     subId: z.string().optional(),
+    subMigrationUrl: z.string().optional(),
     uuid: z.string().optional(),
     password: z.string().optional(),
     auth: z.string().optional(),
@@ -461,3 +462,61 @@ export const WireguardDevicesSchema = z.object({
 
 export type WireguardDevice = z.infer<typeof WireguardDeviceSchema>;
 export type WireguardDevices = z.infer<typeof WireguardDevicesSchema>;
+
+export const ClientMigrationPreviewItemSchema = z.object({
+  email: z.string().optional().default(''),
+  subId: z.string().optional().default(''),
+  currentUrl: z.string().optional().default(''),
+  targetUrl: z.string().optional().default(''),
+  resolvedUrl: z.string().optional().default(''),
+  status: z.enum(['ready', 'clear', 'unchanged', 'unmatched', 'invalid']),
+  reason: z.string().optional().default(''),
+});
+
+export const ClientMigrationPreviewResponseSchema = z.object({
+  mode: z.enum(['template', 'mapping', 'clear']),
+  scope: z.string().optional().default(''),
+  totalTargeted: z.number().int(),
+  readyCount: z.number().int(),
+  clearCount: z.number().int(),
+  unchangedCount: z.number().int(),
+  unmatchedCount: z.number().int(),
+  invalidCount: z.number().int(),
+  canApply: z.boolean(),
+  warnings: nullableStringArray.optional().default([]),
+  globalNewUrl: z.string().optional().default(''),
+  globalNewDomain: z.string().optional().default(''),
+  items: z
+    .array(ClientMigrationPreviewItemSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  totalItems: z.number().int(),
+  truncated: z.boolean(),
+});
+
+export const ClientMigrationApplyResponseSchema = z.object({
+  mode: z.enum(['template', 'mapping', 'clear']),
+  updated: z.number().int(),
+  cleared: z.number().int(),
+  unchanged: z.number().int(),
+  unmatchedCount: z.number().int(),
+});
+
+export interface ClientMigrationMappingEntry {
+  subId: string;
+  url: string;
+}
+
+export interface ClientMigrationRequest {
+  mode: 'template' | 'mapping' | 'clear';
+  scope?: 'selected' | 'all';
+  emails?: string[];
+  url?: string;
+  entries?: ClientMigrationMappingEntry[];
+  importData?: string;
+  importFormat?: 'auto' | 'csv' | 'json';
+}
+
+export type ClientMigrationPreviewItem = z.infer<typeof ClientMigrationPreviewItemSchema>;
+export type ClientMigrationPreviewResponse = z.infer<typeof ClientMigrationPreviewResponseSchema>;
+export type ClientMigrationApplyResponse = z.infer<typeof ClientMigrationApplyResponseSchema>;

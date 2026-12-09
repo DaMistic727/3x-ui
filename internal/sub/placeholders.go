@@ -22,12 +22,13 @@ type subPlaceholderData struct {
 }
 
 type renderedSubMetadata struct {
-	Title           string
-	SupportURL      string
-	ProfileURL      string
-	Announce        string
-	HappNewURL      string
-	HappFallbackURL string
+	Title                string
+	SupportURL           string
+	ProfileURL           string
+	Announce             string
+	HappNewURL           string
+	HappNewURLOverridden bool
+	HappFallbackURL      string
 }
 
 func placeholderRemarkContext(data subPlaceholderData) remarkContext {
@@ -69,50 +70,17 @@ func expandSubMetadataVars(template string, ctx remarkContext, escape bool) stri
 	})
 }
 
-// renderHappMigrationURL expands Happ New-Url / Fallback-Url templates with path- vs
-// query-aware escaping and fails closed on unknown, empty or invalid rendered URLs.
+// renderHappMigrationURL expands Happ New-Url / Fallback-Url templates via the
+// shared validator and fails closed on unknown, empty or invalid rendered URLs.
 func renderHappMigrationURL(template string, data subPlaceholderData) (string, bool) {
-	if strings.Trim(template, " ") == "" {
+	ctx := placeholderRemarkContext(data)
+	rendered, err := common.RenderHappMigrationURL(template, func(token string) string {
+		return remarkVarValue(token, ctx)
+	})
+	if err != nil || rendered == "" {
 		return "", false
 	}
-	if strings.Contains(template, "{") {
-		ctx := placeholderRemarkContext(data)
-		tokens := remarkTokens(template)
-		var out strings.Builder
-		start := 0
-		for _, tok := range tokens {
-			if !subMetadataTokens[tok.name] {
-				return "", false
-			}
-			val := remarkVarValue(tok.name, ctx)
-			if val == "" {
-				return "", false
-			}
-			out.WriteString(template[start:tok.start])
-			out.WriteString(escapeMigrationURLToken(template[:tok.start], val))
-			start = tok.end
-		}
-		out.WriteString(template[start:])
-		template = out.String()
-	}
-	validated, err := common.ValidateHappMigrationURL(template)
-	if err != nil || validated == "" {
-		return "", false
-	}
-	return validated, true
-}
-
-func escapeMigrationURLToken(prefix, value string) string {
-	if hash := strings.IndexByte(prefix, '#'); hash >= 0 {
-		if strings.IndexByte(prefix[hash+1:], '?') >= 0 {
-			return url.QueryEscape(value)
-		}
-		return url.PathEscape(value)
-	}
-	if strings.IndexByte(prefix, '?') >= 0 {
-		return url.QueryEscape(value)
-	}
-	return url.PathEscape(value)
+	return rendered, true
 }
 
 // subMetadataNeedsClientContext reports whether any configured template needs a
@@ -144,13 +112,29 @@ func (a *SUBController) metadataForSubRequestForClient(getSubReq func() *SubServ
 		profileURL = strings.TrimSpace(a.subProfileUrl)
 	}
 	var happNewURL, happFallbackURL string
+	var happNewURLOverridden bool
+	var context remarkContext
+	var hasContext bool
 	if includeHapp && a.happConfig.AutoDetect {
 		happNewURL = a.happConfig.NewUrl
 		happFallbackURL = a.happConfig.FallbackUrl
+		if subID != "" && getSubReq != nil {
+			if subReq := getSubReq(); subReq != nil {
+				rec, ok, err := subReq.subscriptionClientRecordBySubID(subID)
+				if err != nil {
+					logger.Warning("sub: load client record for subscription metadata:", err)
+				} else if ok {
+					context = remarkContext{client: *rec.ToClient()}
+					hasContext = true
+					if override := strings.TrimSpace(rec.SubMigrationUrl); override != "" {
+						happNewURL = override
+						happNewURLOverridden = true
+					}
+				}
+			}
+		}
 	}
-	var context remarkContext
-	var hasContext bool
-	if subMetadataNeedsClientContext(a.subTitle, a.subSupportUrl, profileURL, a.subAnnounce, happNewURL, happFallbackURL) {
+	if !hasContext && subMetadataNeedsClientContext(a.subTitle, a.subSupportUrl, profileURL, a.subAnnounce, happNewURL, happFallbackURL) {
 		var err error
 		subReq := getSubReq()
 		context, hasContext, err = subReq.subscriptionTemplateContextBySubID(subID)
@@ -165,25 +149,37 @@ func (a *SUBController) metadataForSubRequestForClient(getSubReq func() *SubServ
 	renderedNewURL, _ := renderHappMigrationURL(happNewURL, data)
 	renderedFallbackURL, _ := renderHappMigrationURL(happFallbackURL, data)
 	return renderedSubMetadata{
-		Title:           renderSubPlaceholders(a.subTitle, data),
-		SupportURL:      renderSubPlaceholders(a.subSupportUrl, escapedData),
-		ProfileURL:      profileURL,
-		Announce:        renderSubPlaceholders(a.subAnnounce, data),
-		HappNewURL:      renderedNewURL,
-		HappFallbackURL: renderedFallbackURL,
+		Title:                renderSubPlaceholders(a.subTitle, data),
+		SupportURL:           renderSubPlaceholders(a.subSupportUrl, escapedData),
+		ProfileURL:           profileURL,
+		Announce:             renderSubPlaceholders(a.subAnnounce, data),
+		HappNewURL:           renderedNewURL,
+		HappNewURLOverridden: happNewURLOverridden,
+		HappFallbackURL:      renderedFallbackURL,
 	}
 }
 
-func (s *SubService) subscriptionTemplateContextBySubID(subID string) (remarkContext, bool, error) {
+func (s *SubService) subscriptionClientRecordBySubID(subID string) (model.ClientRecord, bool, error) {
 	if subID == "" {
-		return remarkContext{}, false, nil
+		return model.ClientRecord{}, false, nil
 	}
 	var rec model.ClientRecord
-	err := database.GetDB().Where("sub_id = ?", subID).Order("id ASC").First(&rec).Error
+	err := database.GetDB().
+		Where("sub_id = ?", subID).
+		Order("CASE WHEN COALESCE(sub_migration_url, '') <> '' THEN 0 ELSE 1 END, id ASC").
+		First(&rec).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return remarkContext{}, false, nil
+		return model.ClientRecord{}, false, nil
 	}
 	if err != nil {
+		return model.ClientRecord{}, false, err
+	}
+	return rec, true, nil
+}
+
+func (s *SubService) subscriptionTemplateContextBySubID(subID string) (remarkContext, bool, error) {
+	rec, ok, err := s.subscriptionClientRecordBySubID(subID)
+	if err != nil || !ok {
 		return remarkContext{}, false, err
 	}
 	return remarkContext{client: *rec.ToClient()}, true, nil

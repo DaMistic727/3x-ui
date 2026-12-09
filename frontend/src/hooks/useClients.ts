@@ -20,6 +20,8 @@ import {
   BulkSetEnableResultSchema,
   BulkDetachResultSchema,
   DelDepletedResultSchema,
+  ClientMigrationPreviewResponseSchema,
+  ClientMigrationApplyResponseSchema,
   type ClientHydrate,
   type ClientRecord,
   type ClientTraffic,
@@ -33,6 +35,9 @@ import {
   type BulkDeleteResult,
   type BulkSetEnableResult,
   type BulkDetachResult,
+  type ClientMigrationRequest,
+  type ClientMigrationPreviewResponse,
+  type ClientMigrationApplyResponse,
 } from '@/schemas/client';
 import { DefaultsPayloadSchema } from '@/schemas/defaults';
 import { TRAFFIC_POLL_INTERVAL_S } from '@/lib/traffic/poll-interval';
@@ -41,7 +46,16 @@ import { ExternalLinksAppendSchema, type ExternalLinkInput } from '@/schemas/ext
 // One row sent to POST /clients/:email/externalLinks.
 export type { ExternalLinkInput } from '@/schemas/external-link';
 
-export type { ClientRecord, ClientTraffic, ClientsSummary, InboundOption, ExternalLink };
+export type {
+  ClientRecord,
+  ClientTraffic,
+  ClientsSummary,
+  InboundOption,
+  ExternalLink,
+  ClientMigrationRequest,
+  ClientMigrationPreviewResponse,
+  ClientMigrationApplyResponse,
+};
 
 const JSON_HEADERS = { headers: { 'Content-Type': 'application/json' } } as const;
 
@@ -518,6 +532,33 @@ export function useClients(options: UseClientsOptions = {}) {
     },
   });
 
+  const previewMigrationMut = useMutation({
+    mutationFn: async (
+      payload: ClientMigrationRequest,
+    ): Promise<Msg<ClientMigrationPreviewResponse>> => {
+      const raw = await HttpUtil.post('/panel/api/clients/migration/preview', payload, {
+        ...JSON_HEADERS,
+        silentSuccess: true,
+      });
+      return parseMsg(raw, ClientMigrationPreviewResponseSchema, 'clients/migration/preview');
+    },
+  });
+
+  const applyMigrationMut = useMutation({
+    mutationFn: async (
+      payload: ClientMigrationRequest,
+    ): Promise<Msg<ClientMigrationApplyResponse>> => {
+      const raw = await HttpUtil.post('/panel/api/clients/migration/apply', payload, {
+        ...JSON_HEADERS,
+        silentSuccess: true,
+      });
+      return parseMsg(raw, ClientMigrationApplyResponseSchema, 'clients/migration/apply');
+    },
+    onSuccess: (msg) => {
+      if (msg?.success) invalidateAll();
+    },
+  });
+
   const resetTrafficMut = useMutation({
     mutationFn: (email: string) =>
       HttpUtil.post(`/panel/api/clients/resetTraffic/${encodeURIComponent(email)}`),
@@ -913,6 +954,8 @@ export function useClients(options: UseClientsOptions = {}) {
     exportClients,
     importClients,
     setEnable,
+    previewMigration: previewMigrationMut.mutateAsync,
+    applyMigration: applyMigrationMut.mutateAsync,
     clientSpeed,
     applyTrafficEvent,
     applyClientStatsEvent,

@@ -718,6 +718,71 @@ export const EXAMPLES: Record<string, unknown> = {
     "flowOverride": "",
     "inboundId": 0
   },
+  "ClientMigrationApplyResponse": {
+    "cleared": 0,
+    "mode": "template",
+    "unchanged": 0,
+    "unmatchedCount": 0,
+    "updated": 2
+  },
+  "ClientMigrationMappingEntry": {
+    "subId": "abcd1234",
+    "url": "https://remna.example.com/api/sub/token"
+  },
+  "ClientMigrationPreviewItem": {
+    "currentUrl": "",
+    "email": "alice@example.com",
+    "reason": "",
+    "resolvedUrl": "",
+    "status": "ready",
+    "subId": "abcd1234",
+    "targetUrl": ""
+  },
+  "ClientMigrationPreviewResponse": {
+    "canApply": true,
+    "clearCount": 0,
+    "globalNewDomain": "",
+    "globalNewUrl": "",
+    "invalidCount": 0,
+    "items": [
+      {
+        "currentUrl": "",
+        "email": "alice@example.com",
+        "reason": "",
+        "resolvedUrl": "",
+        "status": "ready",
+        "subId": "abcd1234",
+        "targetUrl": ""
+      }
+    ],
+    "mode": "template",
+    "readyCount": 2,
+    "scope": "selected",
+    "totalItems": 2,
+    "totalTargeted": 2,
+    "truncated": false,
+    "unchangedCount": 0,
+    "unmatchedCount": 0,
+    "warnings": [
+      ""
+    ]
+  },
+  "ClientMigrationRequest": {
+    "emails": [
+      "alice@example.com"
+    ],
+    "entries": [
+      {
+        "subId": "abcd1234",
+        "url": "https://remna.example.com/api/sub/token"
+      }
+    ],
+    "importData": "",
+    "importFormat": "auto",
+    "mode": "template",
+    "scope": "selected",
+    "url": "https://new.example.com/sub/{{SUB_ID}}"
+  },
   "ClientNodeApplyOutcome": {
     "nodeId": 7,
     "reason": "timeout",
@@ -766,6 +831,7 @@ export const EXAMPLES: Record<string, unknown> = {
         "resetMax": 0,
         "resetWeekday": 0,
         "subId": "abcd1234",
+        "subMigrationUrl": "https://new.example.com/sub/{{SUB_ID}}",
         "totalGB": 53687091200,
         "traffic": null,
         "updatedAt": 1735100000000
@@ -823,6 +889,7 @@ export const EXAMPLES: Record<string, unknown> = {
     "secret": "",
     "security": "",
     "subId": "",
+    "subMigrationUrl": "",
     "tgId": 0,
     "totalGB": 0,
     "trafficReset": "",
@@ -884,6 +951,7 @@ export const EXAMPLES: Record<string, unknown> = {
     "resetMax": 0,
     "resetWeekday": 0,
     "subId": "abcd1234",
+    "subMigrationUrl": "https://new.example.com/sub/{{SUB_ID}}",
     "totalGB": 53687091200,
     "traffic": null,
     "updatedAt": 1735100000000

@@ -102,6 +102,8 @@ func (a *ClientController) initRouter(g *gin.RouterGroup) {
 	g.POST("/bulkDetach", a.bulkDetach)
 	g.GET("/bulkDetach/:id", a.detachStatus)
 	g.POST("/bulkResetTraffic", a.bulkResetTraffic)
+	g.POST("/migration/preview", a.previewMigration)
+	g.POST("/migration/apply", a.applyMigration)
 	g.POST("/resetTraffic/:email", a.resetTrafficByEmail)
 	g.POST("/updateTraffic/:email", a.updateTrafficByEmail)
 	g.POST("/ips/:email", a.getIps)
@@ -991,5 +993,38 @@ func (a *ClientController) bulkResetTraffic(c *gin.Context) {
 	if needRestart {
 		a.xrayService.SetToNeedRestart()
 	}
+	notifyClientsChanged()
+}
+
+const maxClientMigrationBodyBytes = 4 << 20
+
+func (a *ClientController) previewMigration(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxClientMigrationBodyBytes)
+	var req service.ClientMigrationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	result, err := a.clientService.PreviewSubscriptionMigration(&a.settingService, req)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, result, nil)
+}
+
+func (a *ClientController) applyMigration(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxClientMigrationBodyBytes)
+	var req service.ClientMigrationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	result, err := a.clientService.ApplySubscriptionMigration(req)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, result, nil)
 	notifyClientsChanged()
 }

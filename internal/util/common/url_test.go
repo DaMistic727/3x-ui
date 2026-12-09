@@ -231,3 +231,69 @@ func TestValidateHappMigrationURLTemplate(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderHappMigrationURL(t *testing.T) {
+	values := map[string]string{
+		"SUB_ID":   "sub/1",
+		"EMAIL":    "john doe+vip/1@example.com",
+		"ID":       "abcdef12-3456-7890-abcd-ef1234567890",
+		"SHORT_ID": "abcdef12",
+	}
+	lookup := func(token string) string { return values[token] }
+
+	tests := []struct {
+		name    string
+		tmpl    string
+		want    string
+		wantErr bool
+	}{
+		{
+			name: "literal remnawave URL",
+			tmpl: "https://remna.example.com/api/sub/token-abc",
+			want: "https://remna.example.com/api/sub/token-abc",
+		},
+		{
+			name: "path and query contextual escaping",
+			tmpl: "https://next.example.com/u/{{EMAIL}}/{{SUB_ID}}?email={{EMAIL}}&sub={{SUB_ID}}",
+			want: "https://next.example.com/u/john%20doe+vip%2F1@example.com/sub%2F1?email=john+doe%2Bvip%2F1%40example.com&sub=sub%2F1",
+		},
+		{
+			name: "fragment path and fragment query escaping",
+			tmpl: "https://next.example.com/sub/{{SUB_ID}}#Name?email={{EMAIL}}",
+			want: "https://next.example.com/sub/sub%2F1#Name?email=john+doe%2Bvip%2F1%40example.com",
+		},
+		{
+			name:    "missing value fails closed",
+			tmpl:    "https://next.example.com/sub/{{TELEGRAM_ID}}",
+			wantErr: true,
+		},
+		{
+			name:    "unknown token fails closed",
+			tmpl:    "https://next.example.com/sub/{{INBOUND}}",
+			wantErr: true,
+		},
+		{
+			name:    "empty template fails closed",
+			tmpl:    "   ",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := RenderHappMigrationURL(tc.tmpl, lookup)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("RenderHappMigrationURL(%q) = %q, nil; want error", tc.tmpl, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("RenderHappMigrationURL(%q): unexpected error %v", tc.tmpl, err)
+			}
+			if got != tc.want {
+				t.Fatalf("RenderHappMigrationURL(%q) = %q, want %q", tc.tmpl, got, tc.want)
+			}
+		})
+	}
+}

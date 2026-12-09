@@ -346,10 +346,10 @@ func (s *ClientService) syncInboundDeltas(tx *gorm.DB, deltas []inboundClientDel
 			continue
 		}
 		// Keep GORM's save hooks and serializers while writing the agreed timestamp once.
-		save := tx.Session(&gorm.Session{NowFunc: func() time.Time { return time.UnixMilli(row.UpdatedAt) }})
+		save := tx.Session(&gorm.Session{NowFunc: func() time.Time { return time.UnixMilli(row.UpdatedAt) }}).Omit("SubMigrationUrl")
 		if node != nil {
 			// An operator can change the note while this node merge is open.
-			save = save.Omit("Comment")
+			save = save.Omit("Comment", "SubMigrationUrl")
 		}
 		if err := save.Save(row).Error; err != nil {
 			return err

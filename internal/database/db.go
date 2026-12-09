@@ -164,6 +164,14 @@ func migrateClientKeepAliveRangeColumn() error {
 	return migrator.AddColumn(&model.ClientRecord{}, "KeepAliveRange")
 }
 
+func migrateClientSubMigrationUrlColumn() error {
+	migrator := db.Migrator()
+	if !migrator.HasTable(&model.ClientRecord{}) || migrator.HasColumn(&model.ClientRecord{}, "sub_migration_url") {
+		return nil
+	}
+	return migrator.AddColumn(&model.ClientRecord{}, "SubMigrationUrl")
+}
+
 func migrateClientInboundIncarnationColumn() error {
 	migrator := db.Migrator()
 	if !migrator.HasTable(&model.ClientInbound{}) || migrator.HasColumn(&model.ClientInbound{}, "incarnation") {
@@ -206,6 +214,9 @@ func initModels() error {
 		return err
 	}
 	if err := migrateClientKeepAliveRangeColumn(); err != nil {
+		return err
+	}
+	if err := migrateClientSubMigrationUrlColumn(); err != nil {
 		return err
 	}
 	if err := migrateClientInboundIncarnationColumn(); err != nil {

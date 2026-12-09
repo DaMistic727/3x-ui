@@ -230,7 +230,7 @@ func TestMetadataForSubRequestSkipsUnnecessaryClientLookups(t *testing.T) {
 		}
 	})
 
-	t.Run("skips DB when templates only need request SUB_ID", func(t *testing.T) {
+	t.Run("skips DB for non-Happ requests when templates only need request SUB_ID", func(t *testing.T) {
 		a := &SUBController{
 			subTitle: "Sub {{SUB_ID}}",
 			happConfig: HappConfig{
@@ -240,18 +240,45 @@ func TestMetadataForSubRequestSkipsUnnecessaryClientLookups(t *testing.T) {
 			},
 		}
 		metadata := a.metadataForSubRequestForClient(func() *SubService {
-			t.Fatal("metadataForSubRequestForClient hit DB even though only {{SUB_ID}} was referenced")
+			t.Fatal("metadataForSubRequestForClient hit DB for non-Happ request needing only {{SUB_ID}}")
 			return nil
-		}, "sub 123/a", "", true)
+		}, "sub 123/a", "", false)
 
 		if metadata.Title != "Sub sub 123/a" {
 			t.Fatalf("Title = %q", metadata.Title)
 		}
-		if metadata.HappNewURL != "https://new.example.com/sub/sub%20123%2Fa" {
-			t.Fatalf("HappNewURL = %q, want path-escaped SUB_ID", metadata.HappNewURL)
+		if metadata.HappNewURL != "" || metadata.HappFallbackURL != "" {
+			t.Fatalf("got HappNewURL=%q HappFallbackURL=%q, want both empty for non-Happ", metadata.HappNewURL, metadata.HappFallbackURL)
 		}
-		if metadata.HappFallbackURL != "https://backup.example.com/sub/sub%20123%2Fa?id=sub+123%2Fa" {
-			t.Fatalf("HappFallbackURL = %q, want path+query contextual escaping", metadata.HappFallbackURL)
+	})
+
+	t.Run("loads client record at most once for Happ requests and reuses it for placeholders", func(t *testing.T) {
+		initSubDB(t)
+		seedInfoEndpointSub(t, "sub-once", "once@example.com")
+		a := &SUBController{
+			subTitle: "Sub {{EMAIL}}",
+			happConfig: HappConfig{
+				AutoDetect:  true,
+				NewUrl:      "https://new.example.com/sub/{{SUB_ID}}?e={{EMAIL}}",
+				FallbackUrl: "https://backup.example.com/sub/{{SUB_ID}}",
+			},
+		}
+		calls := 0
+		metadata := a.metadataForSubRequestForClient(func() *SubService {
+			calls++
+			return &SubService{}
+		}, "sub-once", "", true)
+		if calls != 1 {
+			t.Fatalf("getSubReq calls = %d, want 1", calls)
+		}
+		if metadata.Title != "Sub once@example.com" {
+			t.Fatalf("Title = %q", metadata.Title)
+		}
+		if metadata.HappNewURL != "https://new.example.com/sub/sub-once?e=once%40example.com" {
+			t.Fatalf("HappNewURL = %q", metadata.HappNewURL)
+		}
+		if metadata.HappFallbackURL != "https://backup.example.com/sub/sub-once" {
+			t.Fatalf("HappFallbackURL = %q", metadata.HappFallbackURL)
 		}
 	})
 }
@@ -586,4 +613,194 @@ func TestServerInitRouterWiresHappMigrationSettings(t *testing.T) {
 	if got := resp.Header().Get("Fallback-Url"); got != "https://backup.example.com/sub/wired-sub" {
 		t.Fatalf("Fallback-Url = %q, want %q", got, "https://backup.example.com/sub/wired-sub")
 	}
+}
+
+func TestPerClientSubMigrationOverridePriorityAndFailClosed(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	initSubDB(t)
+	seedInfoEndpointSub(t, "mig-literal", "alice@example.com")
+	seedInfoEndpointSub(t, "mig-template", "bob+vip@example.com")
+	seedInfoEndpointSub(t, "mig-broken", "carol@example.com")
+	seedInfoEndpointSub(t, "mig-global", "dave@example.com")
+
+	if err := database.GetDB().Model(&model.ClientRecord{}).
+		Where("sub_id = ?", "mig-literal").
+		Update("sub_migration_url", "https://remna.example.com/api/sub/rw-alice-01").Error; err != nil {
+		t.Fatalf("seed literal override: %v", err)
+	}
+	if err := database.GetDB().Model(&model.ClientRecord{}).
+		Where("sub_id = ?", "mig-template").
+		Updates(map[string]any{
+			"tg_id":             int64(9001),
+			"sub_migration_url": "https://panel2.example.com/sub/{{SUB_ID}}?email={{EMAIL}}&tg={{TELEGRAM_ID}}",
+		}).Error; err != nil {
+		t.Fatalf("seed template override: %v", err)
+	}
+	if err := database.GetDB().Model(&model.ClientRecord{}).
+		Where("sub_id = ?", "mig-broken").
+		Update("sub_migration_url", "https://panel2.example.com/sub/{{TELEGRAM_ID}}").Error; err != nil {
+		t.Fatalf("seed broken override: %v", err)
+	}
+
+	router := gin.New()
+	NewSUBController(router.Group("/"),
+		WithSUBJsonEnabled(true),
+		WithSUBClashEnabled(true),
+		WithSUBHappConfig(HappConfig{
+			AutoDetect:  true,
+			ProviderId:  "pid-1",
+			NewDomain:   "global-domain.example.com",
+			NewUrl:      "https://global.example.com/sub/{{SUB_ID}}",
+			FallbackUrl: "https://fallback.example.com/sub/{{SUB_ID}}",
+		}),
+	)
+
+	t.Run("per-client literal URL overrides global New-Url and New-Domain across formats", func(t *testing.T) {
+		for _, path := range []string{"/sub/mig-literal", "/json/mig-literal", "/clash/mig-literal"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Host = "sub.example.com"
+			req.Header.Set("User-Agent", "Happ/3.22.0 (Android)")
+			resp := httptest.NewRecorder()
+			router.ServeHTTP(resp, req)
+			if resp.Code != http.StatusOK {
+				t.Fatalf("%s status = %d, want 200", path, resp.Code)
+			}
+			if got := resp.Header().Get("New-Url"); got != "https://remna.example.com/api/sub/rw-alice-01" {
+				t.Fatalf("%s New-Url = %q, want per-client Remnawave URL", path, got)
+			}
+			if _, present := resp.Header()["New-Domain"]; present {
+				t.Fatalf("%s New-Domain must be omitted when per-client New-Url overrides it", path)
+			}
+			if got := resp.Header().Get("Fallback-Url"); got != "https://fallback.example.com/sub/mig-literal" {
+				t.Fatalf("%s Fallback-Url = %q", path, got)
+			}
+		}
+	})
+
+	t.Run("per-client template renders contextually and overrides global New-Url", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/sub/mig-template", nil)
+		req.Host = "sub.example.com"
+		req.Header.Set("User-Agent", "Happ/3.22.0 (iOS)")
+		resp := httptest.NewRecorder()
+		router.ServeHTTP(resp, req)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.Code)
+		}
+		want := "https://panel2.example.com/sub/mig-template?email=bob%2Bvip%40example.com&tg=9001"
+		if got := resp.Header().Get("New-Url"); got != want {
+			t.Fatalf("New-Url = %q, want %q", got, want)
+		}
+		if _, present := resp.Header()["New-Domain"]; present {
+			t.Fatalf("New-Domain must be omitted")
+		}
+	})
+
+	t.Run("invalid per-client override fails closed without falling back to global New-Url or New-Domain", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/sub/mig-broken", nil)
+		req.Host = "sub.example.com"
+		req.Header.Set("User-Agent", "Happ/3.22.0 (Android)")
+		resp := httptest.NewRecorder()
+		router.ServeHTTP(resp, req)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.Code)
+		}
+		if _, present := resp.Header()["New-Url"]; present {
+			t.Fatalf("New-Url must be omitted on unresolved override, got %q", resp.Header().Get("New-Url"))
+		}
+		if _, present := resp.Header()["New-Domain"]; present {
+			t.Fatalf("New-Domain must be omitted when per-client override fails closed, got %q", resp.Header().Get("New-Domain"))
+		}
+	})
+
+	t.Run("client without override keeps global New-Url", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/sub/mig-global", nil)
+		req.Host = "sub.example.com"
+		req.Header.Set("User-Agent", "Happ/3.22.0 (Android)")
+		resp := httptest.NewRecorder()
+		router.ServeHTTP(resp, req)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.Code)
+		}
+		if got := resp.Header().Get("New-Url"); got != "https://global.example.com/sub/mig-global" {
+			t.Fatalf("New-Url = %q, want global New-Url", got)
+		}
+	})
+
+	t.Run("per-client override overrides global New-Domain when global New-Url is empty", func(t *testing.T) {
+		domainOnlyRouter := gin.New()
+		NewSUBController(domainOnlyRouter.Group("/"), WithSUBHappConfig(HappConfig{
+			AutoDetect: true,
+			NewDomain:  "global-domain.example.com",
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/sub/mig-literal", nil)
+		req.Host = "sub.example.com"
+		req.Header.Set("User-Agent", "Happ/3.22.0 (Android)")
+		resp := httptest.NewRecorder()
+		domainOnlyRouter.ServeHTTP(resp, req)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.Code)
+		}
+		if got := resp.Header().Get("New-Url"); got != "https://remna.example.com/api/sub/rw-alice-01" {
+			t.Fatalf("New-Url = %q", got)
+		}
+		if _, present := resp.Header()["New-Domain"]; present {
+			t.Fatalf("New-Domain must be omitted when per-client New-Url is set")
+		}
+	})
+
+	t.Run("non-Happ client receives no per-client migration header", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/sub/mig-literal", nil)
+		req.Host = "sub.example.com"
+		req.Header.Set("User-Agent", "v2rayNG/1.8.5")
+		resp := httptest.NewRecorder()
+		router.ServeHTTP(resp, req)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.Code)
+		}
+		if _, present := resp.Header()["New-Url"]; present {
+			t.Fatalf("non-Happ client must not receive New-Url")
+		}
+	})
+
+	t.Run("concurrent mixed per-client and global requests stay isolated", func(t *testing.T) {
+		type probe struct {
+			path       string
+			ua         string
+			wantNewURL string
+		}
+		probes := []probe{
+			{"/sub/mig-literal", "Happ/3.22.0 (Android)", "https://remna.example.com/api/sub/rw-alice-01"},
+			{"/json/mig-template", "Happ/3.22.0 (iOS)", "https://panel2.example.com/sub/mig-template?email=bob%2Bvip%40example.com&tg=9001"},
+			{"/clash/mig-global", "Happ/3.22.0 (Android)", "https://global.example.com/sub/mig-global"},
+			{"/sub/mig-broken", "Happ/3.22.0 (Android)", ""},
+			{"/sub/mig-literal", "v2rayNG/1.8.5", ""},
+		}
+		const workers = 25
+		errCh := make(chan string, workers)
+		var wg sync.WaitGroup
+		for i := range workers {
+			p := probes[i%len(probes)]
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				req := httptest.NewRequest(http.MethodGet, p.path, nil)
+				req.Host = "sub.example.com"
+				req.Header.Set("User-Agent", p.ua)
+				resp := httptest.NewRecorder()
+				router.ServeHTTP(resp, req)
+				if resp.Code != http.StatusOK {
+					errCh <- p.path + ": non-200"
+					return
+				}
+				if got := resp.Header().Get("New-Url"); got != p.wantNewURL {
+					errCh <- p.path + " New-Url=" + got + " want=" + p.wantNewURL
+				}
+			}()
+		}
+		wg.Wait()
+		close(errCh)
+		for msg := range errCh {
+			t.Error(msg)
+		}
+	})
 }
