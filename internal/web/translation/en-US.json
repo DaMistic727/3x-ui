@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "Cleared clients will fall back to the global Happ New-Url or New-Domain setting.",
         "warnClientsWithoutSubId": "Some targeted clients have no Sub ID and cannot fetch subscriptions until a Sub ID is assigned.",
         "toastApplied": "Subscription migration assigned for {count} client(s)",
-        "toastCleared": "Subscription migration cleared for {count} client(s)"
+        "toastCleared": "Subscription migration cleared for {count} client(s)",
+        "selectScopePrompt": "Explicitly select target clients before running a preview.",
+        "sharedSubIdTag": "Shared Sub ID",
+        "duplicateUrlTag": "Duplicate URL",
+        "summaryDuplicate": "Duplicate URLs: {count}",
+        "warnSharedSubId": "Some targeted clients share a Sub ID. All records sharing the same Sub ID are updated or cleared together to match subscription delivery.",
+        "warnDuplicateUrls": "Multiple distinct subscribers resolve to the same New-Url.",
+        "duplicateBlockingNotice": "{count} item(s) resolve to a New-Url shared by different subscribers. Review the resolved URLs or confirm below to allow duplicates.",
+        "allowDuplicateUrlsCheckbox": "I understand multiple different subscribers will receive the same New-Url (re-run Preview to confirm)"
       }
     },
     "groups": {

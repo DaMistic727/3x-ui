@@ -2291,7 +2291,7 @@ export const sections: readonly Section[] = [
         method: 'POST',
         path: '/panel/api/clients/migration/preview',
         summary:
-          'Dry-run preview for per-client and bulk Happ subscription migration. Supports assigning a literal URL or placeholder template to selected/all clients, importing Sub ID to URL mappings via CSV/JSON or structured entries, or clearing existing overrides without modifying the database.',
+          'Dry-run preview for per-client and bulk Happ subscription migration. Requires an explicit scope ("selected" or "all") for template/clear modes, expands shared Sub IDs to keep subscription delivery consistent, detects duplicate resolved URLs across distinct subscribers, and returns a previewToken bound to the exact plan.',
         body: '{\n  "mode": "template",\n  "scope": "selected",\n  "emails": ["alice@example.com"],\n  "url": "https://new.example.com/sub/{{SUB_ID}}"\n}',
         requestSchema: { $ref: '#/components/schemas/ClientMigrationRequest' },
         responseSchema: 'ClientMigrationPreviewResponse',
@@ -2300,8 +2300,8 @@ export const sections: readonly Section[] = [
         method: 'POST',
         path: '/panel/api/clients/migration/apply',
         summary:
-          'Atomically assign or clear per-client Happ New-Url overrides for one, selected, or all clients, or from a CSV/JSON Sub ID mapping. Preserves existing Sub IDs and inbound configurations with zero Xray restarts; overrides take precedence over global Happ New-Url and New-Domain.',
-        body: '{\n  "mode": "mapping",\n  "importFormat": "csv",\n  "importData": "subId,url\\nabcd1234,https://remna.example.com/api/sub/token"\n}',
+          'Atomically assign or clear per-client Happ New-Url overrides after verifying the confirmed previewToken against locked client rows. Preserves existing Sub IDs and inbound configurations with zero Xray restarts; overrides take precedence over global Happ New-Url and New-Domain.',
+        body: '{\n  "mode": "mapping",\n  "importFormat": "csv",\n  "importData": "subId,url\\nabcd1234,https://remna.example.com/api/sub/token",\n  "previewToken": "<token-from-preview>"\n}',
         requestSchema: { $ref: '#/components/schemas/ClientMigrationRequest' },
         responseSchema: 'ClientMigrationApplyResponse',
       },

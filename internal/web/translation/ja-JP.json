@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "解除されたクライアントはグローバルの Happ New-Url または New-Domain 設定に戻ります。",
         "warnClientsWithoutSubId": "一部の対象クライアントに Sub ID が設定されていないため、Sub ID が割り当てられるまで更新できません。",
         "toastApplied": "{count} 件のクライアントにサブスクリプション移行を設定しました",
-        "toastCleared": "{count} 件のクライアントのサブスクリプション移行を解除しました"
+        "toastCleared": "{count} 件のクライアントのサブスクリプション移行を解除しました",
+        "selectScopePrompt": "プレビューを実行する前に、対象クライアントの範囲を明示的に選択してください。",
+        "sharedSubIdTag": "共有 Sub ID",
+        "duplicateUrlTag": "重複 URL",
+        "summaryDuplicate": "重複 URL: {count}",
+        "warnSharedSubId": "一部のクライアントは同じ Sub ID を共有しています。サブスクリプション配信との整合性を保つため、同じ Sub ID のレコードはまとめて更新・解除されます。",
+        "warnDuplicateUrls": "異なる複数の購読者が同じ New-Url に解決されています。",
+        "duplicateBlockingNotice": "{count} 件が異なる購読者間で同じ New-Url に解決されています。URL を確認するか、下で重複を許可してください。",
+        "allowDuplicateUrlsCheckbox": "異なる複数の購読者が同じ New-Url を受け取ることを理解しました（確認のため再度プレビューを実行してください）"
       }
     },
     "groups": {

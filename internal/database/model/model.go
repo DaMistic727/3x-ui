@@ -1645,6 +1645,11 @@ func MergeClientRecord(existing *ClientRecord, incoming *ClientRecord) []ClientM
 			keepSecret("subId")
 		}
 	}
+	if existing.SubMigrationUrl != incoming.SubMigrationUrl && incoming.SubMigrationUrl != "" {
+		if incomingNewer || existing.SubMigrationUrl == "" {
+			existing.SubMigrationUrl = incoming.SubMigrationUrl
+		}
+	}
 	if existing.TotalGB != incoming.TotalGB {
 		picked := existing.TotalGB
 		if existing.TotalGB == 0 || (incoming.TotalGB != 0 && incoming.TotalGB > existing.TotalGB) {

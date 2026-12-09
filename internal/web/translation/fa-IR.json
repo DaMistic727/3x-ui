@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "کلاینت‌های پاک‌شده به تنظیم سراسری Happ New-Url یا New-Domain بازمی‌گردند.",
         "warnClientsWithoutSubId": "برخی کلاینت‌های هدف فاقد Sub ID هستند و تا زمان تعیین Sub ID نمی‌توانند اشتراک را به‌روزرسانی کنند.",
         "toastApplied": "مهاجرت اشتراک برای {count} کلاینت تنظیم شد",
-        "toastCleared": "مهاجرت اشتراک برای {count} کلاینت لغو شد"
+        "toastCleared": "مهاجرت اشتراک برای {count} کلاینت لغو شد",
+        "selectScopePrompt": "پیش از اجرای پیش‌نمایش، محدوده کلاینت‌های هدف را به‌طور صریح انتخاب کنید.",
+        "sharedSubIdTag": "Sub ID مشترک",
+        "duplicateUrlTag": "آدرس تکراری",
+        "summaryDuplicate": "آدرس‌های تکراری: {count}",
+        "warnSharedSubId": "برخی کلاینت‌ها دارای Sub ID مشترک هستند. تمام رکوردهای با Sub ID یکسان برای هماهنگی با سرور اشتراک با هم به‌روزرسانی یا پاک می‌شوند.",
+        "warnDuplicateUrls": "چند مشترک متفاوت به یک New-Url یکسان می‌رسند.",
+        "duplicateBlockingNotice": "{count} مورد به New-Url مشترکی با سایر مشترکین می‌رسند. آدرس‌ها را بررسی کنید یا در زیر اجازه تکرار را تأیید نمایید.",
+        "allowDuplicateUrlsCheckbox": "متوجه هستم که چند مشترک متفاوت یک New-Url یکسان دریافت می‌کنند (برای تأیید دوباره پیش‌نمایش بگیرید)"
       }
     },
     "groups": {

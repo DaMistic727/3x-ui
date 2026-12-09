@@ -2,7 +2,10 @@ package service
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,8 +36,9 @@ const (
 	ClientMigrationStatusUnmatched = "unmatched"
 	ClientMigrationStatusInvalid   = "invalid"
 
-	maxMigrationEntries      = 50000
-	maxMigrationPreviewItems = 200
+	maxMigrationEntries       = 50000
+	maxMigrationPreviewItems  = 200
+	maxDuplicateURLSampleSize = 20
 )
 
 type ClientMigrationMappingEntry struct {
@@ -43,41 +47,48 @@ type ClientMigrationMappingEntry struct {
 }
 
 type ClientMigrationRequest struct {
-	Mode         string                        `json:"mode" example:"template"`
-	Scope        string                        `json:"scope,omitempty" example:"selected"`
-	Emails       []string                      `json:"emails,omitempty" example:"[\"alice@example.com\"]"`
-	URL          string                        `json:"url,omitempty" example:"https://new.example.com/sub/{{SUB_ID}}"`
-	Entries      []ClientMigrationMappingEntry `json:"entries,omitempty"`
-	ImportData   string                        `json:"importData,omitempty"`
-	ImportFormat string                        `json:"importFormat,omitempty" example:"auto"`
+	Mode               string                        `json:"mode" example:"template"`
+	Scope              string                        `json:"scope,omitempty" example:"selected"`
+	Emails             []string                      `json:"emails,omitempty" example:"[\"alice@example.com\"]"`
+	URL                string                        `json:"url,omitempty" example:"https://new.example.com/sub/{{SUB_ID}}"`
+	Entries            []ClientMigrationMappingEntry `json:"entries,omitempty"`
+	ImportData         string                        `json:"importData,omitempty"`
+	ImportFormat       string                        `json:"importFormat,omitempty" example:"auto"`
+	PreviewToken       string                        `json:"previewToken,omitempty"`
+	AllowDuplicateURLs bool                          `json:"allowDuplicateUrls,omitempty"`
 }
 
 type ClientMigrationPreviewItem struct {
-	Email       string `json:"email,omitempty" example:"alice@example.com"`
-	SubID       string `json:"subId,omitempty" example:"abcd1234"`
-	CurrentURL  string `json:"currentUrl,omitempty"`
-	TargetURL   string `json:"targetUrl,omitempty"`
-	ResolvedURL string `json:"resolvedUrl,omitempty"`
-	Status      string `json:"status" example:"ready"`
-	Reason      string `json:"reason,omitempty"`
+	Email        string `json:"email,omitempty" example:"alice@example.com"`
+	SubID        string `json:"subId,omitempty" example:"abcd1234"`
+	CurrentURL   string `json:"currentUrl,omitempty"`
+	TargetURL    string `json:"targetUrl,omitempty"`
+	ResolvedURL  string `json:"resolvedUrl,omitempty"`
+	Status       string `json:"status" example:"ready"`
+	Reason       string `json:"reason,omitempty"`
+	DuplicateURL bool   `json:"duplicateUrl,omitempty"`
+	SharedSubID  bool   `json:"sharedSubId,omitempty"`
 }
 
 type ClientMigrationPreviewResponse struct {
-	Mode            string                       `json:"mode" example:"template"`
-	Scope           string                       `json:"scope,omitempty" example:"selected"`
-	TotalTargeted   int                          `json:"totalTargeted" example:"2"`
-	ReadyCount      int                          `json:"readyCount" example:"2"`
-	ClearCount      int                          `json:"clearCount" example:"0"`
-	UnchangedCount  int                          `json:"unchangedCount" example:"0"`
-	UnmatchedCount  int                          `json:"unmatchedCount" example:"0"`
-	InvalidCount    int                          `json:"invalidCount" example:"0"`
-	CanApply        bool                         `json:"canApply" example:"true"`
-	Warnings        []string                     `json:"warnings,omitempty"`
-	GlobalNewURL    string                       `json:"globalNewUrl,omitempty"`
-	GlobalNewDomain string                       `json:"globalNewDomain,omitempty"`
-	Items           []ClientMigrationPreviewItem `json:"items"`
-	TotalItems      int                          `json:"totalItems" example:"2"`
-	Truncated       bool                         `json:"truncated" example:"false"`
+	Mode              string                       `json:"mode" example:"template"`
+	Scope             string                       `json:"scope,omitempty" example:"selected"`
+	PreviewToken      string                       `json:"previewToken,omitempty"`
+	TotalTargeted     int                          `json:"totalTargeted" example:"2"`
+	ReadyCount        int                          `json:"readyCount" example:"2"`
+	ClearCount        int                          `json:"clearCount" example:"0"`
+	UnchangedCount    int                          `json:"unchangedCount" example:"0"`
+	UnmatchedCount    int                          `json:"unmatchedCount" example:"0"`
+	InvalidCount      int                          `json:"invalidCount" example:"0"`
+	DuplicateURLCount int                          `json:"duplicateUrlCount" example:"0"`
+	DuplicateURLs     []string                     `json:"duplicateUrls,omitempty"`
+	CanApply          bool                         `json:"canApply" example:"true"`
+	Warnings          []string                     `json:"warnings,omitempty"`
+	GlobalNewURL      string                       `json:"globalNewUrl,omitempty"`
+	GlobalNewDomain   string                       `json:"globalNewDomain,omitempty"`
+	Items             []ClientMigrationPreviewItem `json:"items"`
+	TotalItems        int                          `json:"totalItems" example:"2"`
+	Truncated         bool                         `json:"truncated" example:"false"`
 }
 
 type ClientMigrationApplyResponse struct {
@@ -93,6 +104,11 @@ type migrationUpdate struct {
 	url      string
 }
 
+type migrationPlanItem struct {
+	clientID int
+	item     ClientMigrationPreviewItem
+}
+
 type migrationPlan struct {
 	mode               string
 	scope              string
@@ -102,31 +118,43 @@ type migrationPlan struct {
 	unchangedCount     int
 	unmatchedCount     int
 	invalidCount       int
+	duplicateURLCount  int
+	duplicateURLs      []string
 	clientsWithoutSub  bool
-	items              []ClientMigrationPreviewItem
+	hasSharedSubID     bool
+	items              []migrationPlanItem
 	updates            []migrationUpdate
 	firstInvalidReason string
 }
 
 // PreviewSubscriptionMigration validates and resolves a migration request without
-// writing to the database.
+// writing to the database, returning a confirmation token bound to the exact plan.
 func (s *ClientService) PreviewSubscriptionMigration(settingSvc *SettingService, req ClientMigrationRequest) (ClientMigrationPreviewResponse, error) {
 	plan, err := buildMigrationPlan(database.GetDB(), req, false)
 	if err != nil {
 		return ClientMigrationPreviewResponse{}, err
 	}
 
+	canApply := plan.invalidCount == 0 &&
+		(plan.duplicateURLCount == 0 || req.AllowDuplicateURLs) &&
+		(plan.readyCount > 0 || plan.clearCount > 0)
+
 	resp := ClientMigrationPreviewResponse{
-		Mode:           plan.mode,
-		Scope:          plan.scope,
-		TotalTargeted:  plan.totalTargeted,
-		ReadyCount:     plan.readyCount,
-		ClearCount:     plan.clearCount,
-		UnchangedCount: plan.unchangedCount,
-		UnmatchedCount: plan.unmatchedCount,
-		InvalidCount:   plan.invalidCount,
-		CanApply:       plan.invalidCount == 0 && (plan.readyCount > 0 || plan.clearCount > 0),
-		TotalItems:     len(plan.items),
+		Mode:              plan.mode,
+		Scope:             plan.scope,
+		TotalTargeted:     plan.totalTargeted,
+		ReadyCount:        plan.readyCount,
+		ClearCount:        plan.clearCount,
+		UnchangedCount:    plan.unchangedCount,
+		UnmatchedCount:    plan.unmatchedCount,
+		InvalidCount:      plan.invalidCount,
+		DuplicateURLCount: plan.duplicateURLCount,
+		DuplicateURLs:     plan.duplicateURLs,
+		CanApply:          canApply,
+		TotalItems:        len(plan.items),
+	}
+	if canApply {
+		resp.PreviewToken = computeMigrationPreviewToken(plan, req.AllowDuplicateURLs)
 	}
 
 	if settingSvc != nil {
@@ -151,8 +179,18 @@ func (s *ClientService) PreviewSubscriptionMigration(settingSvc *SettingService,
 	if plan.clientsWithoutSub && plan.mode != ClientMigrationModeClear {
 		resp.Warnings = append(resp.Warnings, "clients_without_sub_id")
 	}
+	if plan.hasSharedSubID {
+		resp.Warnings = append(resp.Warnings, "shared_sub_id_clients")
+	}
+	if plan.duplicateURLCount > 0 {
+		resp.Warnings = append(resp.Warnings, "duplicate_resolved_urls")
+	}
 
-	ordered := prioritizePreviewItems(plan.items)
+	rawItems := make([]ClientMigrationPreviewItem, len(plan.items))
+	for i := range plan.items {
+		rawItems[i] = plan.items[i].item
+	}
+	ordered := prioritizePreviewItems(rawItems)
 	if len(ordered) > maxMigrationPreviewItems {
 		resp.Items = ordered[:maxMigrationPreviewItems]
 		resp.Truncated = true
@@ -166,8 +204,13 @@ func (s *ClientService) PreviewSubscriptionMigration(settingSvc *SettingService,
 }
 
 // ApplySubscriptionMigration atomically updates per-client Happ New-Url overrides
-// without modifying Sub IDs, inbound configs, or requiring an Xray restart.
+// after verifying the confirmed preview token against locked database rows.
 func (s *ClientService) ApplySubscriptionMigration(req ClientMigrationRequest) (ClientMigrationApplyResponse, error) {
+	expectedToken := strings.TrimSpace(req.PreviewToken)
+	if expectedToken == "" {
+		return ClientMigrationApplyResponse{}, common.NewError("preview confirmation token is required; run preview first")
+	}
+
 	var res ClientMigrationApplyResponse
 	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
 		plan, err := buildMigrationPlan(tx, req, true)
@@ -177,8 +220,16 @@ func (s *ClientService) ApplySubscriptionMigration(req ClientMigrationRequest) (
 		if plan.invalidCount > 0 {
 			return common.NewErrorf("migration validation failed for %d item(s): %s", plan.invalidCount, plan.firstInvalidReason)
 		}
-		if plan.totalTargeted == 0 {
-			return common.NewError("no matching clients found")
+		if plan.duplicateURLCount > 0 && !req.AllowDuplicateURLs {
+			return common.NewErrorf("duplicate resolved URL detected across %d client item(s); review preview or confirm allowDuplicateUrls", plan.duplicateURLCount)
+		}
+		if plan.totalTargeted == 0 || (plan.readyCount == 0 && plan.clearCount == 0) {
+			return common.NewError("migration preview is stale or has no pending changes; run preview again")
+		}
+
+		actualToken := computeMigrationPreviewToken(plan, req.AllowDuplicateURLs)
+		if subtle.ConstantTimeCompare([]byte(actualToken), []byte(expectedToken)) != 1 {
+			return common.NewError("migration preview is stale or no longer matches current clients; run preview again")
 		}
 
 		if err := applyMigrationUpdatesTx(tx, plan.mode, plan.updates); err != nil {
@@ -197,6 +248,55 @@ func (s *ClientService) ApplySubscriptionMigration(req ClientMigrationRequest) (
 		return ClientMigrationApplyResponse{}, err
 	}
 	return res, nil
+}
+
+func computeMigrationPreviewToken(plan *migrationPlan, allowDuplicateURLs bool) string {
+	sorted := append([]migrationPlanItem(nil), plan.items...)
+	sort.Slice(sorted, func(i, j int) bool {
+		a, b := sorted[i], sorted[j]
+		if a.clientID != b.clientID {
+			return a.clientID < b.clientID
+		}
+		if a.item.Email != b.item.Email {
+			return a.item.Email < b.item.Email
+		}
+		if a.item.SubID != b.item.SubID {
+			return a.item.SubID < b.item.SubID
+		}
+		if a.item.Status != b.item.Status {
+			return a.item.Status < b.item.Status
+		}
+		return a.item.TargetURL < b.item.TargetURL
+	})
+
+	h := sha256.New()
+	writeField := func(v string) {
+		_, _ = fmt.Fprintf(h, "%d:%s\n", len(v), v)
+	}
+	writeField("v1")
+	writeField(plan.mode)
+	writeField(plan.scope)
+	writeField(strconv.FormatBool(allowDuplicateURLs))
+	writeField(strconv.Itoa(plan.totalTargeted))
+	writeField(strconv.Itoa(plan.readyCount))
+	writeField(strconv.Itoa(plan.clearCount))
+	writeField(strconv.Itoa(plan.unchangedCount))
+	writeField(strconv.Itoa(plan.unmatchedCount))
+	writeField(strconv.Itoa(plan.invalidCount))
+	writeField(strconv.Itoa(plan.duplicateURLCount))
+	for _, entry := range sorted {
+		writeField(strconv.Itoa(entry.clientID))
+		writeField(entry.item.Email)
+		writeField(entry.item.SubID)
+		writeField(entry.item.CurrentURL)
+		writeField(entry.item.TargetURL)
+		writeField(entry.item.ResolvedURL)
+		writeField(entry.item.Status)
+		writeField(entry.item.Reason)
+		writeField(strconv.FormatBool(entry.item.DuplicateURL))
+		writeField(strconv.FormatBool(entry.item.SharedSubID))
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func applyMigrationUpdatesTx(tx *gorm.DB, mode string, updates []migrationUpdate) error {
@@ -236,58 +336,135 @@ func buildMigrationPlan(tx *gorm.DB, req ClientMigrationRequest, lockRows bool) 
 	case ClientMigrationModeClear:
 		return buildClearMigrationPlan(tx, req, lockRows)
 	case ClientMigrationModeMapping:
+		if strings.TrimSpace(req.Scope) != "" || len(req.Emails) > 0 {
+			return nil, common.NewError("scope and emails cannot be set in mapping mode")
+		}
 		return buildMappingMigrationPlan(tx, req, lockRows)
 	default:
 		return nil, common.NewError("invalid migration mode")
 	}
 }
 
-func loadScopedMigrationClients(tx *gorm.DB, scope string, emails []string, lockRows bool) (string, []model.ClientRecord, []string, error) {
+type scopedClientsResult struct {
+	scope            string
+	records          []model.ClientRecord
+	missing          []string
+	canonicalBySubID map[string]model.ClientRecord
+	sharedSubIDs     map[string]bool
+}
+
+func loadScopedMigrationClients(tx *gorm.DB, scope string, emails []string, lockRows bool) (scopedClientsResult, error) {
 	normScope := strings.ToLower(strings.TrimSpace(scope))
 	if normScope == "" {
-		if len(emails) > 0 {
-			normScope = ClientMigrationScopeSelected
-		} else {
-			normScope = ClientMigrationScopeAll
-		}
+		return scopedClientsResult{}, common.NewError("migration scope is required (must be 'selected' or 'all')")
 	}
 	query := tx.Model(&model.ClientRecord{}).Order("id ASC")
 	if lockRows {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
+
 	switch normScope {
 	case ClientMigrationScopeAll:
+		if len(emails) > 0 {
+			return scopedClientsResult{}, common.NewError("cannot specify emails when scope is 'all'")
+		}
 		var records []model.ClientRecord
 		if err := query.Find(&records).Error; err != nil {
-			return "", nil, nil, err
+			return scopedClientsResult{}, err
 		}
-		return normScope, records, nil, nil
+		canonical, shared := indexCanonicalSubIDs(records)
+		return scopedClientsResult{
+			scope:            normScope,
+			records:          records,
+			canonicalBySubID: canonical,
+			sharedSubIDs:     shared,
+		}, nil
+
 	case ClientMigrationScopeSelected:
 		cleanEmails := trimmedUniqueEmails(emails)
 		if len(cleanEmails) == 0 {
-			return "", nil, nil, common.NewError("at least one client must be selected")
+			return scopedClientsResult{}, common.NewError("at least one client must be selected")
 		}
 		if len(cleanEmails) > maxMigrationEntries {
-			return "", nil, nil, common.NewErrorf("too many clients selected (max %d)", maxMigrationEntries)
+			return scopedClientsResult{}, common.NewErrorf("too many clients selected (max %d)", maxMigrationEntries)
 		}
 		byEmail, err := clientRecordsByEmail(query, cleanEmails)
 		if err != nil {
-			return "", nil, nil, err
+			return scopedClientsResult{}, err
 		}
-		var records []model.ClientRecord
+		var selected []model.ClientRecord
 		var missing []string
+		subIDSet := make(map[string]struct{})
 		for _, email := range cleanEmails {
 			if rec := byEmail[email]; rec != nil {
-				records = append(records, *rec)
+				selected = append(selected, *rec)
+				if rec.SubID != "" {
+					subIDSet[rec.SubID] = struct{}{}
+				}
 			} else {
 				missing = append(missing, email)
 			}
 		}
+
+		// Expand shared Sub IDs so all records sharing one subscription endpoint stay consistent.
+		recordsByID := make(map[int]model.ClientRecord, len(selected))
+		for _, rec := range selected {
+			recordsByID[rec.Id] = rec
+		}
+		if len(subIDSet) > 0 {
+			subIDs := make([]string, 0, len(subIDSet))
+			for subID := range subIDSet {
+				subIDs = append(subIDs, subID)
+			}
+			siblingsBySubID, err := clientRecordsBySubID(tx, subIDs, lockRows)
+			if err != nil {
+				return scopedClientsResult{}, err
+			}
+			for _, siblings := range siblingsBySubID {
+				for _, sib := range siblings {
+					recordsByID[sib.Id] = sib
+				}
+			}
+		}
+
+		records := make([]model.ClientRecord, 0, len(recordsByID))
+		for _, rec := range recordsByID {
+			records = append(records, rec)
+		}
 		sort.Slice(records, func(i, j int) bool { return records[i].Id < records[j].Id })
-		return normScope, records, missing, nil
+		canonical, shared := indexCanonicalSubIDs(records)
+		return scopedClientsResult{
+			scope:            normScope,
+			records:          records,
+			missing:          missing,
+			canonicalBySubID: canonical,
+			sharedSubIDs:     shared,
+		}, nil
+
 	default:
-		return "", nil, nil, common.NewError("invalid migration scope")
+		return scopedClientsResult{}, common.NewError("invalid migration scope (must be 'selected' or 'all')")
 	}
+}
+
+func indexCanonicalSubIDs(records []model.ClientRecord) (map[string]model.ClientRecord, map[string]bool) {
+	counts := make(map[string]int)
+	canonical := make(map[string]model.ClientRecord)
+	for _, rec := range records {
+		if rec.SubID == "" {
+			continue
+		}
+		counts[rec.SubID]++
+		if prev, exists := canonical[rec.SubID]; !exists || rec.Id < prev.Id {
+			canonical[rec.SubID] = rec
+		}
+	}
+	shared := make(map[string]bool)
+	for subID, n := range counts {
+		if n > 1 {
+			shared[subID] = true
+		}
+	}
+	return canonical, shared
 }
 
 func buildTemplateMigrationPlan(tx *gorm.DB, req ClientMigrationRequest, lockRows bool) (*migrationPlan, error) {
@@ -298,107 +475,146 @@ func buildTemplateMigrationPlan(tx *gorm.DB, req ClientMigrationRequest, lockRow
 	if normalizedURL == "" {
 		return nil, common.NewError("migration URL is required")
 	}
-	scope, records, missing, err := loadScopedMigrationClients(tx, req.Scope, req.Emails, lockRows)
+	scoped, err := loadScopedMigrationClients(tx, req.Scope, req.Emails, lockRows)
 	if err != nil {
 		return nil, err
 	}
 	plan := &migrationPlan{
-		mode:          ClientMigrationModeTemplate,
-		scope:         scope,
-		totalTargeted: len(records),
-		items:         make([]ClientMigrationPreviewItem, 0, len(records)+len(missing)),
+		mode:           ClientMigrationModeTemplate,
+		scope:          scoped.scope,
+		totalTargeted:  len(scoped.records),
+		hasSharedSubID: len(scoped.sharedSubIDs) > 0,
+		items:          make([]migrationPlanItem, 0, len(scoped.records)+len(scoped.missing)),
 	}
-	for _, email := range missing {
+	for _, email := range scoped.missing {
 		plan.unmatchedCount++
-		plan.items = append(plan.items, ClientMigrationPreviewItem{
-			Email:  email,
-			Status: ClientMigrationStatusUnmatched,
-			Reason: "client not found",
+		plan.items = append(plan.items, migrationPlanItem{
+			item: ClientMigrationPreviewItem{
+				Email:  email,
+				Status: ClientMigrationStatusUnmatched,
+				Reason: "client not found",
+			},
 		})
 	}
-	for _, rec := range records {
+	targetedIDs := make(map[int]bool, len(scoped.records))
+	for _, rec := range scoped.records {
+		targetedIDs[rec.Id] = true
 		if strings.TrimSpace(rec.SubID) == "" {
 			plan.clientsWithoutSub = true
 		}
-		resolved, renderErr := renderClientMigrationURL(normalizedURL, rec)
+		shared := rec.SubID != "" && scoped.sharedSubIDs[rec.SubID]
+		renderRec := rec
+		if rec.SubID != "" {
+			if canon, ok := scoped.canonicalBySubID[rec.SubID]; ok {
+				renderRec = canon
+			}
+		}
+		resolved, renderErr := renderClientMigrationURL(normalizedURL, renderRec)
 		if renderErr != nil {
 			plan.invalidCount++
 			if plan.firstInvalidReason == "" {
 				plan.firstInvalidReason = fmt.Sprintf("%s: %v", rec.Email, renderErr)
 			}
-			plan.items = append(plan.items, ClientMigrationPreviewItem{
-				Email:      rec.Email,
-				SubID:      rec.SubID,
-				CurrentURL: rec.SubMigrationUrl,
-				TargetURL:  normalizedURL,
-				Status:     ClientMigrationStatusInvalid,
-				Reason:     renderErr.Error(),
+			plan.items = append(plan.items, migrationPlanItem{
+				clientID: rec.Id,
+				item: ClientMigrationPreviewItem{
+					Email:       rec.Email,
+					SubID:       rec.SubID,
+					CurrentURL:  rec.SubMigrationUrl,
+					TargetURL:   normalizedURL,
+					Status:      ClientMigrationStatusInvalid,
+					Reason:      renderErr.Error(),
+					SharedSubID: shared,
+				},
 			})
 			continue
 		}
 		if rec.SubMigrationUrl == normalizedURL {
 			plan.unchangedCount++
-			plan.items = append(plan.items, ClientMigrationPreviewItem{
-				Email:       rec.Email,
-				SubID:       rec.SubID,
-				CurrentURL:  rec.SubMigrationUrl,
-				TargetURL:   normalizedURL,
-				ResolvedURL: resolved,
-				Status:      ClientMigrationStatusUnchanged,
+			plan.items = append(plan.items, migrationPlanItem{
+				clientID: rec.Id,
+				item: ClientMigrationPreviewItem{
+					Email:       rec.Email,
+					SubID:       rec.SubID,
+					CurrentURL:  rec.SubMigrationUrl,
+					TargetURL:   normalizedURL,
+					ResolvedURL: resolved,
+					Status:      ClientMigrationStatusUnchanged,
+					SharedSubID: shared,
+				},
 			})
 			continue
 		}
 		plan.readyCount++
 		plan.updates = append(plan.updates, migrationUpdate{clientID: rec.Id, url: normalizedURL})
-		plan.items = append(plan.items, ClientMigrationPreviewItem{
-			Email:       rec.Email,
-			SubID:       rec.SubID,
-			CurrentURL:  rec.SubMigrationUrl,
-			TargetURL:   normalizedURL,
-			ResolvedURL: resolved,
-			Status:      ClientMigrationStatusReady,
+		plan.items = append(plan.items, migrationPlanItem{
+			clientID: rec.Id,
+			item: ClientMigrationPreviewItem{
+				Email:       rec.Email,
+				SubID:       rec.SubID,
+				CurrentURL:  rec.SubMigrationUrl,
+				TargetURL:   normalizedURL,
+				ResolvedURL: resolved,
+				Status:      ClientMigrationStatusReady,
+				SharedSubID: shared,
+			},
 		})
+	}
+	if err := detectDuplicateResolvedURLs(tx, plan, targetedIDs); err != nil {
+		return nil, err
 	}
 	return plan, nil
 }
 
 func buildClearMigrationPlan(tx *gorm.DB, req ClientMigrationRequest, lockRows bool) (*migrationPlan, error) {
-	scope, records, missing, err := loadScopedMigrationClients(tx, req.Scope, req.Emails, lockRows)
+	scoped, err := loadScopedMigrationClients(tx, req.Scope, req.Emails, lockRows)
 	if err != nil {
 		return nil, err
 	}
 	plan := &migrationPlan{
-		mode:          ClientMigrationModeClear,
-		scope:         scope,
-		totalTargeted: len(records),
-		items:         make([]ClientMigrationPreviewItem, 0, len(records)+len(missing)),
+		mode:           ClientMigrationModeClear,
+		scope:          scoped.scope,
+		totalTargeted:  len(scoped.records),
+		hasSharedSubID: len(scoped.sharedSubIDs) > 0,
+		items:          make([]migrationPlanItem, 0, len(scoped.records)+len(scoped.missing)),
 	}
-	for _, email := range missing {
+	for _, email := range scoped.missing {
 		plan.unmatchedCount++
-		plan.items = append(plan.items, ClientMigrationPreviewItem{
-			Email:  email,
-			Status: ClientMigrationStatusUnmatched,
-			Reason: "client not found",
+		plan.items = append(plan.items, migrationPlanItem{
+			item: ClientMigrationPreviewItem{
+				Email:  email,
+				Status: ClientMigrationStatusUnmatched,
+				Reason: "client not found",
+			},
 		})
 	}
-	for _, rec := range records {
+	for _, rec := range scoped.records {
+		shared := rec.SubID != "" && scoped.sharedSubIDs[rec.SubID]
 		if rec.SubMigrationUrl == "" {
 			plan.unchangedCount++
-			plan.items = append(plan.items, ClientMigrationPreviewItem{
-				Email:      rec.Email,
-				SubID:      rec.SubID,
-				CurrentURL: "",
-				Status:     ClientMigrationStatusUnchanged,
+			plan.items = append(plan.items, migrationPlanItem{
+				clientID: rec.Id,
+				item: ClientMigrationPreviewItem{
+					Email:       rec.Email,
+					SubID:       rec.SubID,
+					CurrentURL:  "",
+					Status:      ClientMigrationStatusUnchanged,
+					SharedSubID: shared,
+				},
 			})
 			continue
 		}
 		plan.clearCount++
 		plan.updates = append(plan.updates, migrationUpdate{clientID: rec.Id, url: ""})
-		plan.items = append(plan.items, ClientMigrationPreviewItem{
-			Email:      rec.Email,
-			SubID:      rec.SubID,
-			CurrentURL: rec.SubMigrationUrl,
-			Status:     ClientMigrationStatusClear,
+		plan.items = append(plan.items, migrationPlanItem{
+			clientID: rec.Id,
+			item: ClientMigrationPreviewItem{
+				Email:       rec.Email,
+				SubID:       rec.SubID,
+				CurrentURL:  rec.SubMigrationUrl,
+				Status:      ClientMigrationStatusClear,
+				SharedSubID: shared,
+			},
 		})
 	}
 	return plan, nil
@@ -420,8 +636,9 @@ func buildMappingMigrationPlan(tx *gorm.DB, req ClientMigrationRequest, lockRows
 
 	plan := &migrationPlan{
 		mode:  ClientMigrationModeMapping,
-		items: make([]ClientMigrationPreviewItem, 0, len(entries)),
+		items: make([]migrationPlanItem, 0, len(entries)),
 	}
+	targetedIDs := make(map[int]bool)
 	for _, entry := range entries {
 		normalizedURL, valErr := common.ValidateHappMigrationURLTemplate(entry.URL)
 		if valErr == nil && normalizedURL == "" {
@@ -434,81 +651,188 @@ func buildMappingMigrationPlan(tx *gorm.DB, req ClientMigrationRequest, lockRows
 				if plan.firstInvalidReason == "" {
 					plan.firstInvalidReason = fmt.Sprintf("%s: %v", entry.SubID, valErr)
 				}
-				plan.items = append(plan.items, ClientMigrationPreviewItem{
-					SubID:     entry.SubID,
-					TargetURL: entry.URL,
-					Status:    ClientMigrationStatusInvalid,
-					Reason:    valErr.Error(),
+				plan.items = append(plan.items, migrationPlanItem{
+					item: ClientMigrationPreviewItem{
+						SubID:     entry.SubID,
+						TargetURL: entry.URL,
+						Status:    ClientMigrationStatusInvalid,
+						Reason:    valErr.Error(),
+					},
 				})
 				continue
 			}
 			plan.unmatchedCount++
-			plan.items = append(plan.items, ClientMigrationPreviewItem{
-				SubID:     entry.SubID,
-				TargetURL: normalizedURL,
-				Status:    ClientMigrationStatusUnmatched,
-				Reason:    "no client with matching Sub ID",
+			plan.items = append(plan.items, migrationPlanItem{
+				item: ClientMigrationPreviewItem{
+					SubID:     entry.SubID,
+					TargetURL: normalizedURL,
+					Status:    ClientMigrationStatusUnmatched,
+					Reason:    "no client with matching Sub ID",
+				},
 			})
 			continue
 		}
+		shared := len(matched) > 1
+		if shared {
+			plan.hasSharedSubID = true
+		}
+		canonical := matched[0]
 		for _, rec := range matched {
 			plan.totalTargeted++
+			targetedIDs[rec.Id] = true
 			if valErr != nil {
 				plan.invalidCount++
 				if plan.firstInvalidReason == "" {
 					plan.firstInvalidReason = fmt.Sprintf("%s: %v", rec.Email, valErr)
 				}
-				plan.items = append(plan.items, ClientMigrationPreviewItem{
-					Email:      rec.Email,
-					SubID:      rec.SubID,
-					CurrentURL: rec.SubMigrationUrl,
-					TargetURL:  entry.URL,
-					Status:     ClientMigrationStatusInvalid,
-					Reason:     valErr.Error(),
+				plan.items = append(plan.items, migrationPlanItem{
+					clientID: rec.Id,
+					item: ClientMigrationPreviewItem{
+						Email:       rec.Email,
+						SubID:       rec.SubID,
+						CurrentURL:  rec.SubMigrationUrl,
+						TargetURL:   entry.URL,
+						Status:      ClientMigrationStatusInvalid,
+						Reason:      valErr.Error(),
+						SharedSubID: shared,
+					},
 				})
 				continue
 			}
-			resolved, renderErr := renderClientMigrationURL(normalizedURL, rec)
+			resolved, renderErr := renderClientMigrationURL(normalizedURL, canonical)
 			if renderErr != nil {
 				plan.invalidCount++
 				if plan.firstInvalidReason == "" {
 					plan.firstInvalidReason = fmt.Sprintf("%s: %v", rec.Email, renderErr)
 				}
-				plan.items = append(plan.items, ClientMigrationPreviewItem{
-					Email:      rec.Email,
-					SubID:      rec.SubID,
-					CurrentURL: rec.SubMigrationUrl,
-					TargetURL:  normalizedURL,
-					Status:     ClientMigrationStatusInvalid,
-					Reason:     renderErr.Error(),
+				plan.items = append(plan.items, migrationPlanItem{
+					clientID: rec.Id,
+					item: ClientMigrationPreviewItem{
+						Email:       rec.Email,
+						SubID:       rec.SubID,
+						CurrentURL:  rec.SubMigrationUrl,
+						TargetURL:   normalizedURL,
+						Status:      ClientMigrationStatusInvalid,
+						Reason:      renderErr.Error(),
+						SharedSubID: shared,
+					},
 				})
 				continue
 			}
 			if rec.SubMigrationUrl == normalizedURL {
 				plan.unchangedCount++
-				plan.items = append(plan.items, ClientMigrationPreviewItem{
-					Email:       rec.Email,
-					SubID:       rec.SubID,
-					CurrentURL:  rec.SubMigrationUrl,
-					TargetURL:   normalizedURL,
-					ResolvedURL: resolved,
-					Status:      ClientMigrationStatusUnchanged,
+				plan.items = append(plan.items, migrationPlanItem{
+					clientID: rec.Id,
+					item: ClientMigrationPreviewItem{
+						Email:       rec.Email,
+						SubID:       rec.SubID,
+						CurrentURL:  rec.SubMigrationUrl,
+						TargetURL:   normalizedURL,
+						ResolvedURL: resolved,
+						Status:      ClientMigrationStatusUnchanged,
+						SharedSubID: shared,
+					},
 				})
 				continue
 			}
 			plan.readyCount++
 			plan.updates = append(plan.updates, migrationUpdate{clientID: rec.Id, url: normalizedURL})
-			plan.items = append(plan.items, ClientMigrationPreviewItem{
-				Email:       rec.Email,
-				SubID:       rec.SubID,
-				CurrentURL:  rec.SubMigrationUrl,
-				TargetURL:   normalizedURL,
-				ResolvedURL: resolved,
-				Status:      ClientMigrationStatusReady,
+			plan.items = append(plan.items, migrationPlanItem{
+				clientID: rec.Id,
+				item: ClientMigrationPreviewItem{
+					Email:       rec.Email,
+					SubID:       rec.SubID,
+					CurrentURL:  rec.SubMigrationUrl,
+					TargetURL:   normalizedURL,
+					ResolvedURL: resolved,
+					Status:      ClientMigrationStatusReady,
+					SharedSubID: shared,
+				},
 			})
 		}
 	}
+	if err := detectDuplicateResolvedURLs(tx, plan, targetedIDs); err != nil {
+		return nil, err
+	}
 	return plan, nil
+}
+
+func subscriberKey(email, subID string) string {
+	if s := strings.TrimSpace(subID); s != "" {
+		return "sub:" + s
+	}
+	return "email:" + email
+}
+
+// detectDuplicateResolvedURLs checks whether distinct subscribers resolve to the
+// same New-Url within the current batch or against already-migrated DB clients.
+func detectDuplicateResolvedURLs(tx *gorm.DB, plan *migrationPlan, targetedIDs map[int]bool) error {
+	urlSubscribers := make(map[string]map[string]struct{})
+	addURL := func(resolvedURL, subKey string) {
+		if resolvedURL == "" || subKey == "" {
+			return
+		}
+		if urlSubscribers[resolvedURL] == nil {
+			urlSubscribers[resolvedURL] = make(map[string]struct{})
+		}
+		urlSubscribers[resolvedURL][subKey] = struct{}{}
+	}
+
+	var existing []model.ClientRecord
+	if err := tx.Model(&model.ClientRecord{}).
+		Where("COALESCE(sub_migration_url, '') <> ''").
+		Order("id ASC").
+		Find(&existing).Error; err != nil {
+		return err
+	}
+	existingCanonical, _ := indexCanonicalSubIDs(existing)
+	for _, rec := range existing {
+		if targetedIDs[rec.Id] {
+			continue
+		}
+		renderRec := rec
+		if rec.SubID != "" {
+			if canon, ok := existingCanonical[rec.SubID]; ok {
+				renderRec = canon
+			}
+		}
+		if resolved, err := renderClientMigrationURL(rec.SubMigrationUrl, renderRec); err == nil && resolved != "" {
+			addURL(resolved, subscriberKey(rec.Email, rec.SubID))
+		}
+	}
+
+	for i := range plan.items {
+		it := plan.items[i].item
+		if it.Status != ClientMigrationStatusReady && it.Status != ClientMigrationStatusUnchanged {
+			continue
+		}
+		addURL(it.ResolvedURL, subscriberKey(it.Email, it.SubID))
+	}
+
+	dupURLSet := make(map[string]struct{})
+	for i := range plan.items {
+		it := &plan.items[i].item
+		if it.Status != ClientMigrationStatusReady && it.Status != ClientMigrationStatusUnchanged {
+			continue
+		}
+		if len(urlSubscribers[it.ResolvedURL]) > 1 {
+			it.DuplicateURL = true
+			plan.duplicateURLCount++
+			dupURLSet[it.ResolvedURL] = struct{}{}
+		}
+	}
+	if len(dupURLSet) > 0 {
+		urls := make([]string, 0, len(dupURLSet))
+		for u := range dupURLSet {
+			urls = append(urls, u)
+		}
+		sort.Strings(urls)
+		if len(urls) > maxDuplicateURLSampleSize {
+			urls = urls[:maxDuplicateURLSampleSize]
+		}
+		plan.duplicateURLs = urls
+	}
+	return nil
 }
 
 func clientRecordsBySubID(tx *gorm.DB, subIDs []string, lockRows bool) (map[string][]model.ClientRecord, error) {
@@ -774,21 +1098,27 @@ func matchCSVHeader(record []string) (int, int, bool) {
 }
 
 func prioritizePreviewItems(items []ClientMigrationPreviewItem) []ClientMigrationPreviewItem {
-	rank := func(status string) int {
-		switch status {
-		case ClientMigrationStatusInvalid:
+	rank := func(it ClientMigrationPreviewItem) int {
+		if it.Status == ClientMigrationStatusInvalid {
 			return 0
-		case ClientMigrationStatusUnmatched:
+		}
+		if it.DuplicateURL {
 			return 1
-		case ClientMigrationStatusReady, ClientMigrationStatusClear:
+		}
+		if it.Status == ClientMigrationStatusUnmatched {
 			return 2
-		default:
+		}
+		if it.SharedSubID && (it.Status == ClientMigrationStatusReady || it.Status == ClientMigrationStatusClear) {
 			return 3
 		}
+		if it.Status == ClientMigrationStatusReady || it.Status == ClientMigrationStatusClear {
+			return 4
+		}
+		return 5
 	}
 	ordered := append([]ClientMigrationPreviewItem(nil), items...)
 	sort.SliceStable(ordered, func(i, j int) bool {
-		return rank(ordered[i].Status) < rank(ordered[j].Status)
+		return rank(ordered[i]) < rank(ordered[j])
 	})
 	return ordered
 }

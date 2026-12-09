@@ -731,9 +731,11 @@ export const EXAMPLES: Record<string, unknown> = {
   },
   "ClientMigrationPreviewItem": {
     "currentUrl": "",
+    "duplicateUrl": false,
     "email": "alice@example.com",
     "reason": "",
     "resolvedUrl": "",
+    "sharedSubId": false,
     "status": "ready",
     "subId": "abcd1234",
     "targetUrl": ""
@@ -741,21 +743,28 @@ export const EXAMPLES: Record<string, unknown> = {
   "ClientMigrationPreviewResponse": {
     "canApply": true,
     "clearCount": 0,
+    "duplicateUrlCount": 0,
+    "duplicateUrls": [
+      ""
+    ],
     "globalNewDomain": "",
     "globalNewUrl": "",
     "invalidCount": 0,
     "items": [
       {
         "currentUrl": "",
+        "duplicateUrl": false,
         "email": "alice@example.com",
         "reason": "",
         "resolvedUrl": "",
+        "sharedSubId": false,
         "status": "ready",
         "subId": "abcd1234",
         "targetUrl": ""
       }
     ],
     "mode": "template",
+    "previewToken": "",
     "readyCount": 2,
     "scope": "selected",
     "totalItems": 2,
@@ -768,6 +777,7 @@ export const EXAMPLES: Record<string, unknown> = {
     ]
   },
   "ClientMigrationRequest": {
+    "allowDuplicateUrls": false,
     "emails": [
       "alice@example.com"
     ],
@@ -780,6 +790,7 @@ export const EXAMPLES: Record<string, unknown> = {
     "importData": "",
     "importFormat": "auto",
     "mode": "template",
+    "previewToken": "",
     "scope": "selected",
     "url": "https://new.example.com/sub/{{SUB_ID}}"
   },

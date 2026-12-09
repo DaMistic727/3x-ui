@@ -5,8 +5,6 @@ import (
 	"net/url"
 	"strings"
 
-	"gorm.io/gorm"
-
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
@@ -120,14 +118,21 @@ func (a *SUBController) metadataForSubRequestForClient(getSubReq func() *SubServ
 		happFallbackURL = a.happConfig.FallbackUrl
 		if subID != "" && getSubReq != nil {
 			if subReq := getSubReq(); subReq != nil {
-				rec, ok, err := subReq.subscriptionClientRecordBySubID(subID)
+				state, ok, err := subReq.subscriptionClientMigrationStateBySubID(subID)
 				if err != nil {
+					// Fail closed on DB read errors instead of falling back to global migration headers.
 					logger.Warning("sub: load client record for subscription metadata:", err)
+					happNewURL = ""
+					happNewURLOverridden = true
 				} else if ok {
-					context = remarkContext{client: *rec.ToClient()}
+					context = remarkContext{client: *state.canonical.ToClient()}
 					hasContext = true
-					if override := strings.TrimSpace(rec.SubMigrationUrl); override != "" {
-						happNewURL = override
+					if state.conflict {
+						logger.Warning("sub: conflicting per-client migration URLs for sub_id:", subID)
+						happNewURL = ""
+						happNewURLOverridden = true
+					} else if state.overrideURL != "" {
+						happNewURL = state.overrideURL
 						happNewURLOverridden = true
 					}
 				}
@@ -159,28 +164,48 @@ func (a *SUBController) metadataForSubRequestForClient(getSubReq func() *SubServ
 	}
 }
 
-func (s *SubService) subscriptionClientRecordBySubID(subID string) (model.ClientRecord, bool, error) {
+type subClientMigrationState struct {
+	canonical   model.ClientRecord
+	overrideURL string
+	conflict    bool
+}
+
+func (s *SubService) subscriptionClientMigrationStateBySubID(subID string) (subClientMigrationState, bool, error) {
 	if subID == "" {
-		return model.ClientRecord{}, false, nil
+		return subClientMigrationState{}, false, nil
 	}
-	var rec model.ClientRecord
-	err := database.GetDB().
-		Where("sub_id = ?", subID).
-		Order("CASE WHEN COALESCE(sub_migration_url, '') <> '' THEN 0 ELSE 1 END, id ASC").
-		First(&rec).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return model.ClientRecord{}, false, nil
+	db := database.GetDB()
+	if db == nil {
+		return subClientMigrationState{}, false, errors.New("database is not initialized")
 	}
-	if err != nil {
-		return model.ClientRecord{}, false, err
+	var rows []model.ClientRecord
+	if err := db.Where("sub_id = ?", subID).Order("id ASC").Find(&rows).Error; err != nil {
+		return subClientMigrationState{}, false, err
 	}
-	return rec, true, nil
+	if len(rows) == 0 {
+		return subClientMigrationState{}, false, nil
+	}
+	state := subClientMigrationState{canonical: rows[0]}
+	for _, r := range rows {
+		override := strings.TrimSpace(r.SubMigrationUrl)
+		if override == "" {
+			continue
+		}
+		if state.overrideURL == "" {
+			state.overrideURL = override
+		} else if state.overrideURL != override {
+			state.overrideURL = ""
+			state.conflict = true
+			break
+		}
+	}
+	return state, true, nil
 }
 
 func (s *SubService) subscriptionTemplateContextBySubID(subID string) (remarkContext, bool, error) {
-	rec, ok, err := s.subscriptionClientRecordBySubID(subID)
+	state, ok, err := s.subscriptionClientMigrationStateBySubID(subID)
 	if err != nil || !ok {
 		return remarkContext{}, false, err
 	}
-	return remarkContext{client: *rec.ToClient()}, true, nil
+	return remarkContext{client: *state.canonical.ToClient()}, true, nil
 }

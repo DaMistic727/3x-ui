@@ -471,17 +471,22 @@ export const ClientMigrationPreviewItemSchema = z.object({
   resolvedUrl: z.string().optional().default(''),
   status: z.enum(['ready', 'clear', 'unchanged', 'unmatched', 'invalid']),
   reason: z.string().optional().default(''),
+  duplicateUrl: z.boolean().optional().default(false),
+  sharedSubId: z.boolean().optional().default(false),
 });
 
 export const ClientMigrationPreviewResponseSchema = z.object({
   mode: z.enum(['template', 'mapping', 'clear']),
   scope: z.string().optional().default(''),
+  previewToken: z.string().optional().default(''),
   totalTargeted: z.number().int(),
   readyCount: z.number().int(),
   clearCount: z.number().int(),
   unchangedCount: z.number().int(),
   unmatchedCount: z.number().int(),
   invalidCount: z.number().int(),
+  duplicateUrlCount: z.number().int().optional().default(0),
+  duplicateUrls: nullableStringArray.optional().default([]),
   canApply: z.boolean(),
   warnings: nullableStringArray.optional().default([]),
   globalNewUrl: z.string().optional().default(''),
@@ -515,6 +520,8 @@ export interface ClientMigrationRequest {
   entries?: ClientMigrationMappingEntry[];
   importData?: string;
   importFormat?: 'auto' | 'csv' | 'json';
+  previewToken?: string;
+  allowDuplicateUrls?: boolean;
 }
 
 export type ClientMigrationPreviewItem = z.infer<typeof ClientMigrationPreviewItemSchema>;

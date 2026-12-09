@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "Klien yang dihapus migrasinya akan kembali ke pengaturan global Happ New-Url atau New-Domain.",
         "warnClientsWithoutSubId": "Beberapa klien target tidak memiliki Sub ID dan tidak dapat memperbarui langganan sampai Sub ID ditetapkan.",
         "toastApplied": "Migrasi langganan diterapkan untuk {count} klien",
-        "toastCleared": "Migrasi langganan dihapus untuk {count} klien"
+        "toastCleared": "Migrasi langganan dihapus untuk {count} klien",
+        "selectScopePrompt": "Pilih target klien secara eksplisit sebelum menjalankan pratinjau.",
+        "sharedSubIdTag": "Sub ID Bersama",
+        "duplicateUrlTag": "URL Duplikat",
+        "summaryDuplicate": "URL Duplikat: {count}",
+        "warnSharedSubId": "Beberapa klien berbagi Sub ID yang sama. Semua catatan dengan Sub ID sama diperbarui atau dihapus bersamaan agar konsisten dengan pengiriman langganan.",
+        "warnDuplicateUrls": "Beberapa pelanggan berbeda menghasilkan New-Url yang sama.",
+        "duplicateBlockingNotice": "{count} item menghasilkan New-Url yang sama untuk pelanggan berbeda. Periksa URL atau konfirmasi di bawah untuk mengizinkan duplikat.",
+        "allowDuplicateUrlsCheckbox": "Saya memahami beberapa pelanggan berbeda akan menerima New-Url yang sama (jalankan pratinjau ulang untuk konfirmasi)"
       }
     },
     "groups": {

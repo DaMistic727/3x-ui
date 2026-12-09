@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "Clientes limpos voltarão à configuração global Happ New-Url ou New-Domain.",
         "warnClientsWithoutSubId": "Alguns clientes alvo não possuem Sub ID e não poderão atualizar a assinatura até que um seja atribuído.",
         "toastApplied": "Migração de assinatura aplicada para {count} cliente(s)",
-        "toastCleared": "Migração de assinatura removida para {count} cliente(s)"
+        "toastCleared": "Migração de assinatura removida para {count} cliente(s)",
+        "selectScopePrompt": "Selecione explicitamente os clientes alvo antes de executar a pré-visualização.",
+        "sharedSubIdTag": "Sub ID compartilhado",
+        "duplicateUrlTag": "URL duplicada",
+        "summaryDuplicate": "URLs duplicadas: {count}",
+        "warnSharedSubId": "Alguns clientes compartilham o mesmo Sub ID. Todos os registros com o mesmo Sub ID são atualizados ou limpos juntos para manter consistência na entrega.",
+        "warnDuplicateUrls": "Vários assinantes diferentes resolvem para o mesmo New-Url.",
+        "duplicateBlockingNotice": "{count} item(ns) resolvem para um New-Url compartilhado por assinantes diferentes. Revise as URLs ou confirme abaixo para permitir duplicados.",
+        "allowDuplicateUrlsCheckbox": "Entendo que vários assinantes diferentes receberão o mesmo New-Url (execute a pré-visualização novamente para confirmar)"
       }
     },
     "groups": {

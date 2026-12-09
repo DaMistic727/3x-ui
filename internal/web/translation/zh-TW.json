@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "清除後，用戶端將回復使用全域 Happ New-Url 或 New-Domain 設定。",
         "warnClientsWithoutSubId": "部分目標用戶端沒有 Sub ID，在指定 Sub ID 前無法更新訂閱。",
         "toastApplied": "已為 {count} 位用戶端設定訂閱遷移",
-        "toastCleared": "已清除 {count} 位用戶端的訂閱遷移"
+        "toastCleared": "已清除 {count} 位用戶端的訂閱遷移",
+        "selectScopePrompt": "執行預覽前請明確選擇目標用戶端範圍。",
+        "sharedSubIdTag": "共用 Sub ID",
+        "duplicateUrlTag": "重複 URL",
+        "summaryDuplicate": "重複 URL: {count}",
+        "warnSharedSubId": "部分目標用戶端共用同一個 Sub ID。共用相同 Sub ID 的所有記錄將一併更新或清除，以與訂閱派發保持一致。",
+        "warnDuplicateUrls": "多個不同訂閱者解析出相同的 New-Url。",
+        "duplicateBlockingNotice": "有 {count} 筆解析出的 New-Url 與其他訂閱者重複。請檢查網址或在下方明確確認允許重複。",
+        "allowDuplicateUrlsCheckbox": "我了解多個不同訂閱者將收到相同的 New-Url（請重新執行預覽確認）"
       }
     },
     "groups": {

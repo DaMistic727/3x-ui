@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "Po zrušení sa klienti vrátia ku globálnemu nastaveniu Happ New-Url alebo New-Domain.",
         "warnClientsWithoutSubId": "Niektorí cieľoví klienti nemajú Sub ID a nemôžu aktualizovať predplatné, kým im nie je pridelené.",
         "toastApplied": "Migrácia predplatného nastavená pre {count} klientov",
-        "toastCleared": "Migrácia predplatného zrušená pre {count} klientov"
+        "toastCleared": "Migrácia predplatného zrušená pre {count} klientov",
+        "selectScopePrompt": "Pred spustením náhľadu explicitne vyberte cieľových klientov.",
+        "sharedSubIdTag": "Zdieľané Sub ID",
+        "duplicateUrlTag": "Duplicitná URL",
+        "summaryDuplicate": "Duplicitné URL: {count}",
+        "warnSharedSubId": "Niektorí klienti zdieľajú rovnaké Sub ID. Všetky záznamy s rovnakým Sub ID sa aktualizujú alebo zrušia spolu pre zhodu so serverom predplatného.",
+        "warnDuplicateUrls": "Viacerí rôzni odberatelia majú rovnakú výslednú New-Url.",
+        "duplicateBlockingNotice": "Počet položiek s New-Url zhodnou pre rôznych odberateľov: {count}. Skontrolujte adresy alebo potvrďte povolenie duplicít nižšie.",
+        "allowDuplicateUrlsCheckbox": "Rozumiem, že rôzni odberatelia dostanú rovnakú New-Url (pre potvrdenie znova spustite náhľad)"
       }
     },
     "groups": {

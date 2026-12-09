@@ -265,16 +265,18 @@ _openapi:
       url: '#zero-updown-counters-for-many-clients-in-one-call-loops-the-single-reset-path-so-each-client-its-quota-had-disabled-is-re-enabled-across-its-attached-inbounds-and-pushed-to-xrayremote-nodes-a-client-disabled-by-hand-stays-disabled-returns-the-count-of-successfully-reset-clients'
     - depth: 2
       title: Dry-run preview for per-client and bulk Happ subscription migration.
-        Supports assigning a literal URL or placeholder template to selected/all
-        clients, importing Sub ID to URL mappings via CSV/JSON or structured
-        entries, or clearing existing overrides without modifying the database.
-      url: '#dry-run-preview-for-per-client-and-bulk-happ-subscription-migration-supports-assigning-a-literal-url-or-placeholder-template-to-selectedall-clients-importing-sub-id-to-url-mappings-via-csvjson-or-structured-entries-or-clearing-existing-overrides-without-modifying-the-database'
+        Requires an explicit scope ("selected" or "all") for template/clear
+        modes, expands shared Sub IDs to keep subscription delivery consistent,
+        detects duplicate resolved URLs across distinct subscribers, and returns
+        a previewToken bound to the exact plan.
+      url: '#dry-run-preview-for-per-client-and-bulk-happ-subscription-migration-requires-an-explicit-scope-selected-or-all-for-templateclear-modes-expands-shared-sub-ids-to-keep-subscription-delivery-consistent-detects-duplicate-resolved-urls-across-distinct-subscribers-and-returns-a-previewtoken-bound-to-the-exact-plan'
     - depth: 2
-      title: Atomically assign or clear per-client Happ New-Url overrides for one,
-        selected, or all clients, or from a CSV/JSON Sub ID mapping. Preserves
-        existing Sub IDs and inbound configurations with zero Xray restarts;
-        overrides take precedence over global Happ New-Url and New-Domain.
-      url: '#atomically-assign-or-clear-per-client-happ-new-url-overrides-for-one-selected-or-all-clients-or-from-a-csvjson-sub-id-mapping-preserves-existing-sub-ids-and-inbound-configurations-with-zero-xray-restarts-overrides-take-precedence-over-global-happ-new-url-and-new-domain'
+      title: Atomically assign or clear per-client Happ New-Url overrides after
+        verifying the confirmed previewToken against locked client rows.
+        Preserves existing Sub IDs and inbound configurations with zero Xray
+        restarts; overrides take precedence over global Happ New-Url and
+        New-Domain.
+      url: '#atomically-assign-or-clear-per-client-happ-new-url-overrides-after-verifying-the-confirmed-previewtoken-against-locked-client-rows-preserves-existing-sub-ids-and-inbound-configurations-with-zero-xray-restarts-overrides-take-precedence-over-global-happ-new-url-and-new-domain'
     - depth: 2
       title: List all client groups with their member counts and the host groups bound
         to each. Merges persisted groups (rows in client_groups, including empty
@@ -656,16 +658,17 @@ _openapi:
           reset clients.
         id: zero-updown-counters-for-many-clients-in-one-call-loops-the-single-reset-path-so-each-client-its-quota-had-disabled-is-re-enabled-across-its-attached-inbounds-and-pushed-to-xrayremote-nodes-a-client-disabled-by-hand-stays-disabled-returns-the-count-of-successfully-reset-clients
       - content: Dry-run preview for per-client and bulk Happ subscription migration.
-          Supports assigning a literal URL or placeholder template to
-          selected/all clients, importing Sub ID to URL mappings via CSV/JSON or
-          structured entries, or clearing existing overrides without modifying
-          the database.
-        id: dry-run-preview-for-per-client-and-bulk-happ-subscription-migration-supports-assigning-a-literal-url-or-placeholder-template-to-selectedall-clients-importing-sub-id-to-url-mappings-via-csvjson-or-structured-entries-or-clearing-existing-overrides-without-modifying-the-database
-      - content: Atomically assign or clear per-client Happ New-Url overrides for one,
-          selected, or all clients, or from a CSV/JSON Sub ID mapping. Preserves
-          existing Sub IDs and inbound configurations with zero Xray restarts;
-          overrides take precedence over global Happ New-Url and New-Domain.
-        id: atomically-assign-or-clear-per-client-happ-new-url-overrides-for-one-selected-or-all-clients-or-from-a-csvjson-sub-id-mapping-preserves-existing-sub-ids-and-inbound-configurations-with-zero-xray-restarts-overrides-take-precedence-over-global-happ-new-url-and-new-domain
+          Requires an explicit scope ("selected" or "all") for template/clear
+          modes, expands shared Sub IDs to keep subscription delivery
+          consistent, detects duplicate resolved URLs across distinct
+          subscribers, and returns a previewToken bound to the exact plan.
+        id: dry-run-preview-for-per-client-and-bulk-happ-subscription-migration-requires-an-explicit-scope-selected-or-all-for-templateclear-modes-expands-shared-sub-ids-to-keep-subscription-delivery-consistent-detects-duplicate-resolved-urls-across-distinct-subscribers-and-returns-a-previewtoken-bound-to-the-exact-plan
+      - content: Atomically assign or clear per-client Happ New-Url overrides after
+          verifying the confirmed previewToken against locked client rows.
+          Preserves existing Sub IDs and inbound configurations with zero Xray
+          restarts; overrides take precedence over global Happ New-Url and
+          New-Domain.
+        id: atomically-assign-or-clear-per-client-happ-new-url-overrides-after-verifying-the-confirmed-previewtoken-against-locked-client-rows-preserves-existing-sub-ids-and-inbound-configurations-with-zero-xray-restarts-overrides-take-precedence-over-global-happ-new-url-and-new-domain
       - content: List all client groups with their member counts and the host groups
           bound to each. Merges persisted groups (rows in client_groups,
           including empty placeholders) with the distinct group_name values

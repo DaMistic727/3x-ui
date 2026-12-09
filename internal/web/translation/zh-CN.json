@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "清除后，客户端将回退到全局 Happ New-Url 或 New-Domain 设置。",
         "warnClientsWithoutSubId": "部分目标客户端没有 Sub ID，在分配 Sub ID 前无法刷新订阅。",
         "toastApplied": "已为 {count} 个客户端设置订阅迁移",
-        "toastCleared": "已清除 {count} 个客户端的订阅迁移"
+        "toastCleared": "已清除 {count} 个客户端的订阅迁移",
+        "selectScopePrompt": "运行预览前请明确选择目标客户端范围。",
+        "sharedSubIdTag": "共享 Sub ID",
+        "duplicateUrlTag": "重复 URL",
+        "summaryDuplicate": "重复 URL: {count}",
+        "warnSharedSubId": "部分目标客户端共享同一个 Sub ID。共享同一 Sub ID 的所有记录将一并更新或清除，以与订阅下发保持一致。",
+        "warnDuplicateUrls": "多个不同订阅者解析出了相同的 New-Url。",
+        "duplicateBlockingNotice": "有 {count} 项解析出的 New-Url 与其他订阅者重复。请检查地址或在下方明确确认允许重复。",
+        "allowDuplicateUrlsCheckbox": "我了解多个不同订阅者将收到相同的 New-Url（请重新运行预览确认）"
       }
     },
     "groups": {

@@ -2743,6 +2743,9 @@ export const SCHEMAS: Record<string, unknown> = {
       "currentUrl": {
         "type": "string"
       },
+      "duplicateUrl": {
+        "type": "boolean"
+      },
       "email": {
         "example": "alice@example.com",
         "type": "string"
@@ -2752,6 +2755,9 @@ export const SCHEMAS: Record<string, unknown> = {
       },
       "resolvedUrl": {
         "type": "string"
+      },
+      "sharedSubId": {
+        "type": "boolean"
       },
       "status": {
         "example": "ready",
@@ -2780,6 +2786,16 @@ export const SCHEMAS: Record<string, unknown> = {
         "example": 0,
         "type": "integer"
       },
+      "duplicateUrlCount": {
+        "example": 0,
+        "type": "integer"
+      },
+      "duplicateUrls": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
       "globalNewDomain": {
         "type": "string"
       },
@@ -2798,6 +2814,9 @@ export const SCHEMAS: Record<string, unknown> = {
       },
       "mode": {
         "example": "template",
+        "type": "string"
+      },
+      "previewToken": {
         "type": "string"
       },
       "readyCount": {
@@ -2838,6 +2857,7 @@ export const SCHEMAS: Record<string, unknown> = {
     "required": [
       "canApply",
       "clearCount",
+      "duplicateUrlCount",
       "invalidCount",
       "items",
       "mode",
@@ -2852,6 +2872,9 @@ export const SCHEMAS: Record<string, unknown> = {
   },
   "ClientMigrationRequest": {
     "properties": {
+      "allowDuplicateUrls": {
+        "type": "boolean"
+      },
       "emails": {
         "example": [
           "alice@example.com"
@@ -2876,6 +2899,9 @@ export const SCHEMAS: Record<string, unknown> = {
       },
       "mode": {
         "example": "template",
+        "type": "string"
+      },
+      "previewToken": {
         "type": "string"
       },
       "scope": {

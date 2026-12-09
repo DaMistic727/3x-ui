@@ -658,9 +658,11 @@ export interface ClientMigrationMappingEntry {
 
 export interface ClientMigrationPreviewItem {
   currentUrl?: string;
+  duplicateUrl?: boolean;
   email?: string;
   reason?: string;
   resolvedUrl?: string;
+  sharedSubId?: boolean;
   status: string;
   subId?: string;
   targetUrl?: string;
@@ -669,11 +671,14 @@ export interface ClientMigrationPreviewItem {
 export interface ClientMigrationPreviewResponse {
   canApply: boolean;
   clearCount: number;
+  duplicateUrlCount: number;
+  duplicateUrls?: string[];
   globalNewDomain?: string;
   globalNewUrl?: string;
   invalidCount: number;
   items: ClientMigrationPreviewItem[];
   mode: string;
+  previewToken?: string;
   readyCount: number;
   scope?: string;
   totalItems: number;
@@ -685,11 +690,13 @@ export interface ClientMigrationPreviewResponse {
 }
 
 export interface ClientMigrationRequest {
+  allowDuplicateUrls?: boolean;
   emails?: string[];
   entries?: ClientMigrationMappingEntry[];
   importData?: string;
   importFormat?: string;
   mode: string;
+  previewToken?: string;
   scope?: string;
   url?: string;
 }

@@ -227,8 +227,10 @@ From the **Clients** page, you can assign a per-client `New-Url` override
   by pasting or uploading CSV (`subId,url`) or JSON
   (`{"oldSubId": "https://..."}` or `[{"subId": "...", "url": "..."}]`).
 - **Preview, confirmation, and clearing** — every assignment or clear operation
-  can be previewed with resolved URLs, validation status, and warnings before
-  applying atomically, or cleared to return to global settings.
+  requires an explicit target scope and a confirmed preview token bound to the
+  exact resolved plan (blocking stale previews, duplicate resolved URLs across
+  different subscribers unless explicitly confirmed, and keeping clients sharing
+  the same `Sub ID` synchronized across both assignment and clearing).
 - **Precedence and non-destructive behavior** — a client's `subMigrationUrl`
   takes priority over global `subHappNewUrl` and `subHappNewDomain` (failing
   closed without falling back to global headers if its template cannot resolve).

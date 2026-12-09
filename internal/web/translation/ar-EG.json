@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "سيعود العملاء الذين تم مسحهم إلى إعداد Happ New-Url أو New-Domain العام.",
         "warnClientsWithoutSubId": "بعض العملاء المستهدفين ليس لديهم Sub ID ولن يتمكنوا من تحديث الاشتراك حتى يتم تعيينه.",
         "toastApplied": "تم تعيين نقل الاشتراك لـ {count} عميل",
-        "toastCleared": "تم إلغاء نقل الاشتراك لـ {count} عميل"
+        "toastCleared": "تم إلغاء نقل الاشتراك لـ {count} عميل",
+        "selectScopePrompt": "اختر نطاق العملاء المستهدفين صراحةً قبل تشغيل المعاينة.",
+        "sharedSubIdTag": "Sub ID مشترك",
+        "duplicateUrlTag": "رابط مكرر",
+        "summaryDuplicate": "روابط مكررة: {count}",
+        "warnSharedSubId": "يشترك بعض العملاء في نفس Sub ID. يتم تحديث أو مسح جميع السجلات التي تشترك في نفس Sub ID معًا للتوافق مع خادم الاشتراك.",
+        "warnDuplicateUrls": "يشير عدة مشتركين مختلفين إلى نفس رابط New-Url.",
+        "duplicateBlockingNotice": "{count} عنصر(عناصر) تشير إلى New-Url مشترك بين مشتركين مختلفين. راجع الروابط أو أكد السماح بالتكرار أدناه.",
+        "allowDuplicateUrlsCheckbox": "أفهم أن عدة مشتركين مختلفين سيتلقون نفس New-Url (أعد تشغيل المعاينة للتأكيد)"
       }
     },
     "groups": {

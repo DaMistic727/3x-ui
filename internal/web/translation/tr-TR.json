@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "Temizlenen istemciler genel Happ New-Url veya New-Domain ayarına dönecektir.",
         "warnClientsWithoutSubId": "Bazı hedef istemcilerin Sub ID'si yok; Sub ID atanana kadar abonelik yenileyemezler.",
         "toastApplied": "{count} istemci için abonelik taşıma atandı",
-        "toastCleared": "{count} istemci için abonelik taşıma temizlendi"
+        "toastCleared": "{count} istemci için abonelik taşıma temizlendi",
+        "selectScopePrompt": "Önizleme çalıştırmadan önce hedef istemcileri açıkça seçin.",
+        "sharedSubIdTag": "Ortak Sub ID",
+        "duplicateUrlTag": "Yinelenen URL",
+        "summaryDuplicate": "Yinelenen URL'ler: {count}",
+        "warnSharedSubId": "Bazı istemciler aynı Sub ID'yi paylaşıyor. Abonelik sunucusuyla tutarlılık için aynı Sub ID'ye sahip tüm kayıtlar birlikte güncellenir veya temizlenir.",
+        "warnDuplicateUrls": "Birden fazla farklı abone aynı New-Url adresine çözümleniyor.",
+        "duplicateBlockingNotice": "{count} öğe farklı aboneler için aynı New-Url adresine çözümleniyor. URL'leri kontrol edin veya aşağıda yinelemeye izin verin.",
+        "allowDuplicateUrlsCheckbox": "Birden fazla farklı abonenin aynı New-Url adresini alacağını anlıyorum (onaylamak için önizlemeyi yeniden çalıştırın)"
       }
     },
     "groups": {

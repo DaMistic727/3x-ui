@@ -339,7 +339,7 @@ func guardMoveClientIdentities(tx *gorm.DB, clients []model.Client) error {
 			client := byEmail[record.Email]
 			incoming := client.ToRecord()
 			incoming.Id, incoming.CreatedAt, incoming.UpdatedAt = record.Id, record.CreatedAt, record.UpdatedAt
-			incoming.Flow, incoming.Comment = record.Flow, record.Comment
+			incoming.Flow, incoming.Comment, incoming.SubMigrationUrl = record.Flow, record.Comment, record.SubMigrationUrl
 			record.SnapshotRevision = ""
 			if !reflect.DeepEqual(*incoming, record) {
 				return ErrMoveDestinationConflict

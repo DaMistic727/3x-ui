@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Alert,
   Button,
+  Checkbox,
   Input,
   Modal,
   Radio,
@@ -37,7 +38,7 @@ import type {
 const MAX_IMPORT_FILE_BYTES = 4 * 1024 * 1024;
 
 type MigrationMode = 'template' | 'mapping' | 'clear';
-type MigrationScope = 'selected' | 'all';
+type MigrationScope = 'selected' | 'all' | '';
 type ImportFormat = 'auto' | 'csv' | 'json';
 
 interface ClientMigrationModalProps {
@@ -69,6 +70,14 @@ const WARNING_KEY_MAP: Record<string, { type: 'warning' | 'info'; key: string }>
     type: 'warning',
     key: 'pages.clients.migration.warnClientsWithoutSubId',
   },
+  shared_sub_id_clients: {
+    type: 'warning',
+    key: 'pages.clients.migration.warnSharedSubId',
+  },
+  duplicate_resolved_urls: {
+    type: 'warning',
+    key: 'pages.clients.migration.warnDuplicateUrls',
+  },
 };
 
 export default function ClientMigrationModal({
@@ -84,41 +93,54 @@ export default function ClientMigrationModal({
   const { t } = useTranslation();
   const [messageApi, messageContextHolder] = message.useMessage();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewSeqRef = useRef(0);
 
   const isSingle = !!singleClient;
   const hasSelection = selectedEmails.length > 0;
 
   const [mode, setMode] = useState<MigrationMode>('template');
-  const [scope, setScope] = useState<MigrationScope>(hasSelection ? 'selected' : 'all');
+  const [scope, setScope] = useState<MigrationScope>(isSingle || hasSelection ? 'selected' : '');
   const [urlValue, setUrlValue] = useState(singleClient?.subMigrationUrl || '');
   const [importFormat, setImportFormat] = useState<ImportFormat>('auto');
   const [importData, setImportData] = useState('');
+  const [allowDuplicateUrls, setAllowDuplicateUrls] = useState(false);
   const [preview, setPreview] = useState<ClientMigrationPreviewResponse | null>(null);
+  const [previewedRequest, setPreviewedRequest] = useState<ClientMigrationRequest | null>(null);
+  const [previewedKey, setPreviewedKey] = useState('');
   const [previewing, setPreviewing] = useState(false);
   const [applying, setApplying] = useState(false);
 
   // Reset form state during render whenever the modal opens for a new target.
   const openKey = open
-    ? `${singleClient?.email ?? ''}|${singleClient?.subMigrationUrl ?? ''}|${selectedEmails.length}`
+    ? `${singleClient?.email ?? ''}|${singleClient?.subMigrationUrl ?? ''}|${selectedEmails.join('\0')}`
     : null;
   const [syncedOpenKey, setSyncedOpenKey] = useState(openKey);
   if (openKey !== syncedOpenKey) {
     setSyncedOpenKey(openKey);
     if (openKey !== null) {
       setPreview(null);
+      setPreviewedRequest(null);
+      setPreviewedKey('');
+      setPreviewing(false);
       setImportFormat('auto');
       setImportData('');
+      setAllowDuplicateUrls(false);
       setMode('template');
-      setScope(singleClient || selectedEmails.length > 0 ? 'selected' : 'all');
+      setScope(singleClient || selectedEmails.length > 0 ? 'selected' : '');
       setUrlValue(singleClient?.subMigrationUrl || '');
     }
   }
 
-  function clearPreview() {
+  function invalidatePreview() {
+    previewSeqRef.current += 1;
     setPreview(null);
+    setPreviewedRequest(null);
+    setPreviewedKey('');
+    setPreviewing(false);
   }
 
-  function buildRequest(): ClientMigrationRequest {
+  function buildRequest(): ClientMigrationRequest | null {
+    const dupOpt = allowDuplicateUrls ? { allowDuplicateUrls: true } : {};
     if (isSingle && singleClient) {
       if (mode === 'clear') {
         return { mode: 'clear', scope: 'selected', emails: [singleClient.email] };
@@ -128,6 +150,7 @@ export default function ClientMigrationModal({
         scope: 'selected',
         emails: [singleClient.email],
         url: urlValue.trim(),
+        ...dupOpt,
       };
     }
     if (mode === 'mapping') {
@@ -135,52 +158,92 @@ export default function ClientMigrationModal({
         mode: 'mapping',
         importFormat,
         importData,
+        ...dupOpt,
       };
     }
-    const targetScope: MigrationScope = scope === 'selected' && hasSelection ? 'selected' : 'all';
-    if (mode === 'clear') {
+    if (scope === 'selected') {
+      if (selectedEmails.length === 0) return null;
+      if (mode === 'clear') {
+        return { mode: 'clear', scope: 'selected', emails: [...selectedEmails] };
+      }
       return {
-        mode: 'clear',
-        scope: targetScope,
-        emails: targetScope === 'selected' ? selectedEmails : undefined,
+        mode: 'template',
+        scope: 'selected',
+        emails: [...selectedEmails],
+        url: urlValue.trim(),
+        ...dupOpt,
       };
     }
-    return {
-      mode: 'template',
-      scope: targetScope,
-      emails: targetScope === 'selected' ? selectedEmails : undefined,
-      url: urlValue.trim(),
-    };
+    if (scope === 'all') {
+      if (mode === 'clear') {
+        return { mode: 'clear', scope: 'all' };
+      }
+      return {
+        mode: 'template',
+        scope: 'all',
+        url: urlValue.trim(),
+        ...dupOpt,
+      };
+    }
+    return null;
   }
 
+  const currentRequest = buildRequest();
+  const currentRequestKey = currentRequest ? JSON.stringify(currentRequest) : '';
+
   const canRunPreview = useMemo(() => {
+    if (!currentRequest) return false;
     if (mode === 'template') return urlValue.trim().length > 0;
     if (mode === 'mapping') return importData.trim().length > 0;
     return true;
-  }, [mode, urlValue, importData]);
+  }, [currentRequest, mode, urlValue, importData]);
+
+  const isPreviewFresh =
+    !!preview &&
+    preview.canApply &&
+    !!preview.previewToken &&
+    !!previewedRequest &&
+    previewedKey === currentRequestKey &&
+    !previewing;
 
   async function handlePreview() {
+    const req = buildRequest();
+    if (!req) return;
+    const reqKey = JSON.stringify(req);
+    const seq = ++previewSeqRef.current;
     setPreviewing(true);
     try {
-      const msg = await onPreview(buildRequest());
+      const msg = await onPreview(req);
+      if (previewSeqRef.current !== seq) return;
       if (msg?.success && msg.obj) {
         setPreview(msg.obj);
+        setPreviewedRequest(req);
+        setPreviewedKey(reqKey);
       } else {
         setPreview(null);
+        setPreviewedRequest(null);
+        setPreviewedKey('');
       }
     } finally {
-      setPreviewing(false);
+      if (previewSeqRef.current === seq) {
+        setPreviewing(false);
+      }
     }
   }
 
   async function handleApply() {
-    if (!preview?.canApply) return;
+    if (!isPreviewFresh || !previewedRequest || !preview?.previewToken) return;
     setApplying(true);
     try {
-      const msg = await onApply(buildRequest());
+      const msg = await onApply({
+        ...previewedRequest,
+        previewToken: preview.previewToken,
+      });
       if (msg?.success && msg.obj) {
         onApplied?.(msg.obj);
         onOpenChange(false);
+      } else {
+        invalidatePreview();
       }
     } finally {
       setApplying(false);
@@ -201,7 +264,8 @@ export default function ClientMigrationModal({
     else if (lower.endsWith('.csv')) setImportFormat('csv');
     else setImportFormat('auto');
     setImportData(text);
-    clearPreview();
+    setAllowDuplicateUrls(false);
+    invalidatePreview();
   }
 
   const previewColumns = useMemo<ColumnsType<ClientMigrationPreviewItem>>(
@@ -218,13 +282,20 @@ export default function ClientMigrationModal({
                 {item.subId}
               </Typography.Text>
             )}
+            {item.sharedSubId && (
+              <div>
+                <Tag color="geekblue" style={{ marginTop: 2 }}>
+                  {t('pages.clients.migration.sharedSubIdTag')}
+                </Tag>
+              </div>
+            )}
           </div>
         ),
       },
       {
         title: t('pages.clients.migration.statusColumn'),
         key: 'status',
-        width: 110,
+        width: 125,
         render: (_v, item) => {
           const tagProps: Record<
             ClientMigrationPreviewItem['status'],
@@ -237,7 +308,14 @@ export default function ClientMigrationModal({
             invalid: { color: 'red', label: t('pages.clients.migration.statusInvalid') },
           };
           const cfg = tagProps[item.status];
-          return <Tag color={cfg.color}>{cfg.label}</Tag>;
+          return (
+            <Space orientation="vertical" size={2}>
+              <Tag color={cfg.color}>{cfg.label}</Tag>
+              {item.duplicateUrl && (
+                <Tag color="volcano">{t('pages.clients.migration.duplicateUrlTag')}</Tag>
+              )}
+            </Space>
+          );
         },
       },
       {
@@ -296,7 +374,7 @@ export default function ClientMigrationModal({
       onCancel={() => onOpenChange(false)}
       destroyOnHidden
       footer={[
-        <Button key="cancel" onClick={() => onOpenChange(false)}>
+        <Button key="cancel" onClick={() => onOpenChange(false)} disabled={applying}>
           {t('cancel')}
         </Button>,
         <Button
@@ -316,7 +394,7 @@ export default function ClientMigrationModal({
             mode === 'clear' ? <DeleteOutlined aria-hidden /> : <CheckCircleOutlined aria-hidden />
           }
           loading={applying}
-          disabled={!preview?.canApply || previewing}
+          disabled={!isPreviewFresh}
           onClick={handleApply}
         >
           {mode === 'clear'
@@ -345,11 +423,13 @@ export default function ClientMigrationModal({
 
         <Segmented
           block
+          disabled={applying}
           value={mode}
           options={modeOptions}
           onChange={(v) => {
             setMode(v as MigrationMode);
-            clearPreview();
+            setAllowDuplicateUrls(false);
+            invalidatePreview();
           }}
         />
 
@@ -359,10 +439,12 @@ export default function ClientMigrationModal({
               {t('pages.clients.migration.targetScopeLabel')}
             </Typography.Text>
             <Radio.Group
-              value={scope}
+              disabled={applying}
+              value={scope || undefined}
               onChange={(e) => {
                 setScope(e.target.value as MigrationScope);
-                clearPreview();
+                setAllowDuplicateUrls(false);
+                invalidatePreview();
               }}
             >
               {hasSelection && (
@@ -374,6 +456,14 @@ export default function ClientMigrationModal({
                 {t('pages.clients.migration.scopeAll', { count: totalClients })}
               </Radio>
             </Radio.Group>
+            {scope === '' && (
+              <Typography.Text
+                type="secondary"
+                style={{ display: 'block', marginTop: 4, fontSize: 12 }}
+              >
+                {t('pages.clients.migration.selectScopePrompt')}
+              </Typography.Text>
+            )}
           </div>
         )}
 
@@ -389,7 +479,8 @@ export default function ClientMigrationModal({
               aria-label={t('pages.clients.migration.urlFieldLabel')}
               onChange={(v) => {
                 setUrlValue(v);
-                clearPreview();
+                setAllowDuplicateUrls(false);
+                invalidatePreview();
               }}
             />
             <Typography.Text
@@ -416,10 +507,12 @@ export default function ClientMigrationModal({
               <Radio.Group
                 size="small"
                 optionType="button"
+                disabled={applying}
                 value={importFormat}
                 onChange={(e) => {
                   setImportFormat(e.target.value as ImportFormat);
-                  clearPreview();
+                  setAllowDuplicateUrls(false);
+                  invalidatePreview();
                 }}
                 options={[
                   { value: 'auto', label: t('pages.clients.migration.formatAuto') },
@@ -437,6 +530,7 @@ export default function ClientMigrationModal({
                 />
                 <Button
                   size="small"
+                  disabled={applying}
                   icon={<UploadOutlined aria-hidden />}
                   onClick={() => fileInputRef.current?.click()}
                 >
@@ -446,10 +540,12 @@ export default function ClientMigrationModal({
             </div>
             <Input.TextArea
               rows={6}
+              disabled={applying}
               value={importData}
               onChange={(e) => {
                 setImportData(e.target.value);
-                clearPreview();
+                setAllowDuplicateUrls(false);
+                invalidatePreview();
               }}
               placeholder={
                 'subId,url\nabcd1234,https://remnawave.example.com/api/sub/new-token\n\n// or JSON:\n{"abcd1234": "https://remnawave.example.com/api/sub/new-token"}'
@@ -496,6 +592,13 @@ export default function ClientMigrationModal({
                   {t('pages.clients.migration.summaryUnmatched', { count: preview.unmatchedCount })}
                 </Tag>
               )}
+              {preview.duplicateUrlCount > 0 && (
+                <Tag color="volcano">
+                  {t('pages.clients.migration.summaryDuplicate', {
+                    count: preview.duplicateUrlCount,
+                  })}
+                </Tag>
+              )}
               {preview.invalidCount > 0 && (
                 <Tag color="red">
                   {t('pages.clients.migration.summaryInvalid', { count: preview.invalidCount })}
@@ -516,6 +619,28 @@ export default function ClientMigrationModal({
                 title={t('pages.clients.migration.invalidBlockingNotice', {
                   count: preview.invalidCount,
                 })}
+              />
+            )}
+
+            {preview.duplicateUrlCount > 0 && (
+              <Alert
+                type={allowDuplicateUrls ? 'warning' : 'error'}
+                showIcon
+                title={t('pages.clients.migration.duplicateBlockingNotice', {
+                  count: preview.duplicateUrlCount,
+                })}
+                description={
+                  <Checkbox
+                    disabled={applying}
+                    checked={allowDuplicateUrls}
+                    onChange={(e) => {
+                      setAllowDuplicateUrls(e.target.checked);
+                      invalidatePreview();
+                    }}
+                  >
+                    {t('pages.clients.migration.allowDuplicateUrlsCheckbox')}
+                  </Checkbox>
+                }
               />
             )}
 

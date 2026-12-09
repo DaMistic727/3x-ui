@@ -803,4 +803,74 @@ func TestPerClientSubMigrationOverridePriorityAndFailClosed(t *testing.T) {
 			t.Error(msg)
 		}
 	})
+
+	t.Run("shared SubID uses canonical lowest-ID record and fails closed on conflicting overrides", func(t *testing.T) {
+		seedInfoEndpointSub(t, "shared-sub", "first-shared@example.com")
+		if err := database.GetDB().Create(&model.ClientRecord{
+			Email:           "second-shared@example.com",
+			SubID:           "shared-sub",
+			UUID:            "99999999-8888-7777-6666-555555555555",
+			Enable:          true,
+			SubMigrationUrl: "https://shared.example.com/u/{{EMAIL}}",
+		}).Error; err != nil {
+			t.Fatalf("seed second shared client: %v", err)
+		}
+		if err := database.GetDB().Model(&model.ClientRecord{}).
+			Where("email = ?", "first-shared@example.com").
+			Update("sub_migration_url", "https://shared.example.com/u/{{EMAIL}}").Error; err != nil {
+			t.Fatalf("update first shared client: %v", err)
+		}
+
+		req := httptest.NewRequest(http.MethodGet, "/sub/shared-sub", nil)
+		req.Host = "sub.example.com"
+		req.Header.Set("User-Agent", "Happ/3.22.0 (Android)")
+		resp := httptest.NewRecorder()
+		router.ServeHTTP(resp, req)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.Code)
+		}
+		if got := resp.Header().Get("New-Url"); got != "https://shared.example.com/u/first-shared@example.com" {
+			t.Fatalf("shared SubID New-Url = %q, want canonical lowest-ID email", got)
+		}
+
+		// Conflicting non-empty overrides across sibling records fail closed without global fallback.
+		if err := database.GetDB().Model(&model.ClientRecord{}).
+			Where("email = ?", "second-shared@example.com").
+			Update("sub_migration_url", "https://different.example.com/u/{{EMAIL}}").Error; err != nil {
+			t.Fatalf("create conflicting override: %v", err)
+		}
+		resp2 := httptest.NewRecorder()
+		router.ServeHTTP(resp2, req)
+		if resp2.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp2.Code)
+		}
+		if _, present := resp2.Header()["New-Url"]; present {
+			t.Fatalf("conflicting shared SubID emitted New-Url %q", resp2.Header().Get("New-Url"))
+		}
+		if _, present := resp2.Header()["New-Domain"]; present {
+			t.Fatalf("conflicting shared SubID fell back to global New-Domain %q", resp2.Header().Get("New-Domain"))
+		}
+	})
+
+	t.Run("DB read error fails closed without falling back to global New-Url or New-Domain", func(t *testing.T) {
+		if err := database.GetDB().Exec("DROP TABLE clients").Error; err != nil {
+			t.Fatalf("drop clients table: %v", err)
+		}
+		a := &SUBController{
+			happConfig: HappConfig{
+				AutoDetect:  true,
+				NewDomain:   "global-domain.example.com",
+				NewUrl:      "https://global.example.com/sub/{{SUB_ID}}",
+				FallbackUrl: "https://fallback.example.com/sub/{{SUB_ID}}",
+			},
+		}
+		metadata := a.metadataForSubRequestForClient(func() *SubService { return &SubService{} }, "mig-literal", "", true)
+		if metadata.HappNewURL != "" || !metadata.HappNewURLOverridden {
+			t.Fatalf("on DB error got HappNewURL=%q Overridden=%v, want empty + Overridden=true", metadata.HappNewURL, metadata.HappNewURLOverridden)
+		}
+		cfg := a.happConfigForRequest(metadata)
+		if cfg.NewUrl != "" || cfg.NewDomain != "" {
+			t.Fatalf("happConfigForRequest on DB error = (NewUrl=%q, NewDomain=%q), want both empty", cfg.NewUrl, cfg.NewDomain)
+		}
+	})
 }

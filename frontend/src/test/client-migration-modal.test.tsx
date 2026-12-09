@@ -13,16 +13,19 @@ function okMsg<T>(obj: T): Msg<T> {
 }
 
 describe('ClientMigrationModal', () => {
-  it('previews and applies a single-client migration URL and invalidates stale preview on edit', async () => {
-    const previewRes: ClientMigrationPreviewResponse = {
+  it('previews and applies a single-client migration URL with previewToken and ignores stale async preview races', async () => {
+    const previewRes1: ClientMigrationPreviewResponse = {
       mode: 'template',
       scope: 'selected',
+      previewToken: 'tok-1',
       totalTargeted: 1,
       readyCount: 1,
       clearCount: 0,
       unchangedCount: 0,
       unmatchedCount: 0,
       invalidCount: 0,
+      duplicateUrlCount: 0,
+      duplicateUrls: [],
       canApply: true,
       warnings: ['overrides_global_migration'],
       globalNewUrl: '',
@@ -36,10 +39,23 @@ describe('ClientMigrationModal', () => {
           resolvedUrl: 'https://remna.example.com/api/sub/rw-1',
           status: 'ready',
           reason: '',
+          duplicateUrl: false,
+          sharedSubId: false,
         },
       ],
       totalItems: 1,
       truncated: false,
+    };
+    const previewRes2: ClientMigrationPreviewResponse = {
+      ...previewRes1,
+      previewToken: 'tok-2',
+      items: [
+        {
+          ...previewRes1.items[0]!,
+          targetUrl: 'https://remna.example.com/api/sub/rw-2',
+          resolvedUrl: 'https://remna.example.com/api/sub/rw-2',
+        },
+      ],
     };
     const applyRes: ClientMigrationApplyResponse = {
       mode: 'template',
@@ -48,7 +64,16 @@ describe('ClientMigrationModal', () => {
       unchanged: 0,
       unmatchedCount: 0,
     };
-    const onPreview = vi.fn().mockResolvedValue(okMsg(previewRes));
+
+    let resolveSlowPreview!: (v: Msg<ClientMigrationPreviewResponse>) => void;
+    const slowPreviewPromise = new Promise<Msg<ClientMigrationPreviewResponse>>((resolve) => {
+      resolveSlowPreview = resolve;
+    });
+
+    const onPreview = vi
+      .fn()
+      .mockReturnValueOnce(slowPreviewPromise)
+      .mockResolvedValueOnce(okMsg(previewRes2));
     const onApply = vi.fn().mockResolvedValue(okMsg(applyRes));
     const onApplied = vi.fn();
     const onOpenChange = vi.fn();
@@ -75,46 +100,51 @@ describe('ClientMigrationModal', () => {
     fireEvent.change(urlInput, {
       target: { value: 'https://remna.example.com/api/sub/rw-1' },
     });
-
     fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
 
-    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(1));
-    expect(onPreview).toHaveBeenCalledWith({
-      mode: 'template',
-      scope: 'selected',
-      emails: ['alice@example.com'],
-      url: 'https://remna.example.com/api/sub/rw-1',
-    });
-    expect(await screen.findByText('https://remna.example.com/api/sub/rw-1')).toBeTruthy();
-    expect(applyBtn.disabled).toBe(false);
-
-    // Editing input clears stale preview so the operator cannot apply unpreviewed changes.
+    // Edit input while the first preview is still in flight; when the slow preview resolves,
+    // it must be ignored so stale preview data never enables Apply.
     fireEvent.change(urlInput, {
       target: { value: 'https://remna.example.com/api/sub/rw-2' },
     });
+    resolveSlowPreview(okMsg(previewRes1));
+    await Promise.resolve();
     expect(applyBtn.disabled).toBe(true);
+    expect(screen.queryByText('https://remna.example.com/api/sub/rw-1')).toBeNull();
 
+    // Run fresh preview for rw-2 and confirm Apply passes the exact previewToken.
     fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
+    expect(await screen.findByText('https://remna.example.com/api/sub/rw-2')).toBeTruthy();
     await waitFor(() => expect(applyBtn.disabled).toBe(false));
 
     fireEvent.click(applyBtn);
     await waitFor(() => expect(onApply).toHaveBeenCalledTimes(1));
+    expect(onApply).toHaveBeenCalledWith({
+      mode: 'template',
+      scope: 'selected',
+      emails: ['alice@example.com'],
+      url: 'https://remna.example.com/api/sub/rw-2',
+      previewToken: 'tok-2',
+    });
     expect(onApplied).toHaveBeenCalledWith(applyRes);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('supports bulk CSV/JSON mapping import and keeps apply disabled on invalid rows', async () => {
-    const invalidPreview: ClientMigrationPreviewResponse = {
-      mode: 'mapping',
-      scope: '',
-      totalTargeted: 1,
-      readyCount: 0,
+  it('blocks duplicate resolved URLs until operator opts in and re-runs preview', async () => {
+    const blockedPreview: ClientMigrationPreviewResponse = {
+      mode: 'template',
+      scope: 'selected',
+      previewToken: '',
+      totalTargeted: 2,
+      readyCount: 2,
       clearCount: 0,
       unchangedCount: 0,
-      unmatchedCount: 1,
-      invalidCount: 1,
+      unmatchedCount: 0,
+      invalidCount: 0,
+      duplicateUrlCount: 2,
+      duplicateUrls: ['https://remna.example.com/same'],
       canApply: false,
-      warnings: ['happ_autodetect_disabled'],
+      warnings: ['duplicate_resolved_urls'],
       globalNewUrl: '',
       globalNewDomain: '',
       items: [
@@ -122,17 +152,46 @@ describe('ClientMigrationModal', () => {
           email: 'alice@example.com',
           subId: 'sub-alice',
           currentUrl: '',
-          targetUrl: 'javascript:alert(1)',
-          resolvedUrl: '',
-          status: 'invalid',
-          reason: 'must use http:// or https:// scheme',
+          targetUrl: 'https://remna.example.com/same',
+          resolvedUrl: 'https://remna.example.com/same',
+          status: 'ready',
+          reason: '',
+          duplicateUrl: true,
+          sharedSubId: false,
+        },
+        {
+          email: 'bob@example.com',
+          subId: 'sub-bob',
+          currentUrl: '',
+          targetUrl: 'https://remna.example.com/same',
+          resolvedUrl: 'https://remna.example.com/same',
+          status: 'ready',
+          reason: '',
+          duplicateUrl: true,
+          sharedSubId: false,
         },
       ],
-      totalItems: 1,
+      totalItems: 2,
       truncated: false,
     };
-    const onPreview = vi.fn().mockResolvedValue(okMsg(invalidPreview));
-    const onApply = vi.fn();
+    const allowedPreview: ClientMigrationPreviewResponse = {
+      ...blockedPreview,
+      previewToken: 'tok-dup-ok',
+      canApply: true,
+    };
+    const onPreview = vi
+      .fn()
+      .mockResolvedValueOnce(okMsg(blockedPreview))
+      .mockResolvedValueOnce(okMsg(allowedPreview));
+    const onApply = vi.fn().mockResolvedValue(
+      okMsg<ClientMigrationApplyResponse>({
+        mode: 'template',
+        updated: 2,
+        cleared: 0,
+        unchanged: 0,
+        unmatchedCount: 0,
+      }),
+    );
 
     render(
       <ClientMigrationModal
@@ -145,40 +204,57 @@ describe('ClientMigrationModal', () => {
       />,
     );
 
-    fireEvent.click(screen.getByText('CSV / JSON Import'));
-    const textarea = screen.getByLabelText('Sub ID to New URL Mapping');
-    fireEvent.change(textarea, {
-      target: { value: 'subId,url\nsub-alice,javascript:alert(1)' },
-    });
-
+    const urlInput = screen.getByLabelText('New Subscription URL (New-Url)');
+    fireEvent.change(urlInput, { target: { value: 'https://remna.example.com/same' } });
     fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
-    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(1));
-    expect(onPreview).toHaveBeenCalledWith({
-      mode: 'mapping',
-      importFormat: 'auto',
-      importData: 'subId,url\nsub-alice,javascript:alert(1)',
-    });
 
     expect(
-      await screen.findByText(/Happ Auto-Detect is disabled in Subscription Settings/i),
+      await screen.findByText(/resolve to a New-Url shared by different subscribers/i),
     ).toBeTruthy();
-    const applyBtn = screen.getByRole('button', {
-      name: /Apply Migration/i,
-    }) as HTMLButtonElement;
+    const applyBtn = screen.getByRole('button', { name: /Apply Migration/i }) as HTMLButtonElement;
     expect(applyBtn.disabled).toBe(true);
-    expect(onApply).not.toHaveBeenCalled();
+
+    // Checking opt-in clears preview and requires a fresh Preview before Apply.
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(applyBtn.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(2));
+    expect(onPreview).toHaveBeenLastCalledWith({
+      mode: 'template',
+      scope: 'selected',
+      emails: ['alice@example.com', 'bob@example.com'],
+      url: 'https://remna.example.com/same',
+      allowDuplicateUrls: true,
+    });
+    await waitFor(() => expect(applyBtn.disabled).toBe(false));
+
+    fireEvent.click(applyBtn);
+    await waitFor(() =>
+      expect(onApply).toHaveBeenCalledWith({
+        mode: 'template',
+        scope: 'selected',
+        emails: ['alice@example.com', 'bob@example.com'],
+        url: 'https://remna.example.com/same',
+        allowDuplicateUrls: true,
+        previewToken: 'tok-dup-ok',
+      }),
+    );
   });
 
-  it('previews and confirms clearing migration URLs for all clients', async () => {
+  it('requires explicit scope selection for all clients instead of defaulting implicitly to all', async () => {
     const clearPreview: ClientMigrationPreviewResponse = {
       mode: 'clear',
       scope: 'all',
+      previewToken: 'tok-clear-all',
       totalTargeted: 2,
       readyCount: 0,
       clearCount: 2,
       unchangedCount: 0,
       unmatchedCount: 0,
       invalidCount: 0,
+      duplicateUrlCount: 0,
+      duplicateUrls: [],
       canApply: true,
       warnings: ['falls_back_to_global_migration'],
       globalNewUrl: 'https://global.example.com/sub/{{SUB_ID}}',
@@ -192,6 +268,8 @@ describe('ClientMigrationModal', () => {
           resolvedUrl: '',
           status: 'clear',
           reason: '',
+          duplicateUrl: false,
+          sharedSubId: false,
         },
       ],
       totalItems: 1,
@@ -219,12 +297,18 @@ describe('ClientMigrationModal', () => {
     );
 
     fireEvent.click(screen.getByText('Clear Migration'));
-    fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
+    const previewBtn = screen.getByRole('button', { name: /Preview/i }) as HTMLButtonElement;
+    // Scope is unset when no clients are selected, so Preview stays disabled until All is chosen.
+    expect(previewBtn.disabled).toBe(true);
+
+    fireEvent.click(screen.getByLabelText(/All clients/i));
+    expect(previewBtn.disabled).toBe(false);
+    fireEvent.click(previewBtn);
+
     await waitFor(() =>
       expect(onPreview).toHaveBeenCalledWith({
         mode: 'clear',
         scope: 'all',
-        emails: undefined,
       }),
     );
 
@@ -238,7 +322,7 @@ describe('ClientMigrationModal', () => {
       expect(onApply).toHaveBeenCalledWith({
         mode: 'clear',
         scope: 'all',
-        emails: undefined,
+        previewToken: 'tok-clear-all',
       }),
     );
   });

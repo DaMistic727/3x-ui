@@ -2769,6 +2769,9 @@
           "currentUrl": {
             "type": "string"
           },
+          "duplicateUrl": {
+            "type": "boolean"
+          },
           "email": {
             "example": "alice@example.com",
             "type": "string"
@@ -2778,6 +2781,9 @@
           },
           "resolvedUrl": {
             "type": "string"
+          },
+          "sharedSubId": {
+            "type": "boolean"
           },
           "status": {
             "example": "ready",
@@ -2806,6 +2812,16 @@
             "example": 0,
             "type": "integer"
           },
+          "duplicateUrlCount": {
+            "example": 0,
+            "type": "integer"
+          },
+          "duplicateUrls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "globalNewDomain": {
             "type": "string"
           },
@@ -2824,6 +2840,9 @@
           },
           "mode": {
             "example": "template",
+            "type": "string"
+          },
+          "previewToken": {
             "type": "string"
           },
           "readyCount": {
@@ -2864,6 +2883,7 @@
         "required": [
           "canApply",
           "clearCount",
+          "duplicateUrlCount",
           "invalidCount",
           "items",
           "mode",
@@ -2878,6 +2898,9 @@
       },
       "ClientMigrationRequest": {
         "properties": {
+          "allowDuplicateUrls": {
+            "type": "boolean"
+          },
           "emails": {
             "example": [
               "alice@example.com"
@@ -2902,6 +2925,9 @@
           },
           "mode": {
             "example": "template",
+            "type": "string"
+          },
+          "previewToken": {
             "type": "string"
           },
           "scope": {
@@ -15988,7 +16014,7 @@
         "tags": [
           "Clients"
         ],
-        "summary": "Dry-run preview for per-client and bulk Happ subscription migration. Supports assigning a literal URL or placeholder template to selected/all clients, importing Sub ID to URL mappings via CSV/JSON or structured entries, or clearing existing overrides without modifying the database.",
+        "summary": "Dry-run preview for per-client and bulk Happ subscription migration. Requires an explicit scope (\"selected\" or \"all\") for template/clear modes, expands shared Sub IDs to keep subscription delivery consistent, detects duplicate resolved URLs across distinct subscribers, and returns a previewToken bound to the exact plan.",
         "operationId": "post_panel_api_clients_migration_preview",
         "requestBody": {
           "required": true,
@@ -16032,21 +16058,28 @@
                   "obj": {
                     "canApply": true,
                     "clearCount": 0,
+                    "duplicateUrlCount": 0,
+                    "duplicateUrls": [
+                      ""
+                    ],
                     "globalNewDomain": "",
                     "globalNewUrl": "",
                     "invalidCount": 0,
                     "items": [
                       {
                         "currentUrl": "",
+                        "duplicateUrl": false,
                         "email": "alice@example.com",
                         "reason": "",
                         "resolvedUrl": "",
+                        "sharedSubId": false,
                         "status": "ready",
                         "subId": "abcd1234",
                         "targetUrl": ""
                       }
                     ],
                     "mode": "template",
+                    "previewToken": "",
                     "readyCount": 2,
                     "scope": "selected",
                     "totalItems": 2,
@@ -16070,7 +16103,7 @@
         "tags": [
           "Clients"
         ],
-        "summary": "Atomically assign or clear per-client Happ New-Url overrides for one, selected, or all clients, or from a CSV/JSON Sub ID mapping. Preserves existing Sub IDs and inbound configurations with zero Xray restarts; overrides take precedence over global Happ New-Url and New-Domain.",
+        "summary": "Atomically assign or clear per-client Happ New-Url overrides after verifying the confirmed previewToken against locked client rows. Preserves existing Sub IDs and inbound configurations with zero Xray restarts; overrides take precedence over global Happ New-Url and New-Domain.",
         "operationId": "post_panel_api_clients_migration_apply",
         "requestBody": {
           "required": true,
@@ -16082,7 +16115,8 @@
               "example": {
                 "mode": "mapping",
                 "importFormat": "csv",
-                "importData": "subId,url\nabcd1234,https://remna.example.com/api/sub/token"
+                "importData": "subId,url\nabcd1234,https://remna.example.com/api/sub/token",
+                "previewToken": "<token-from-preview>"
               }
             }
           }

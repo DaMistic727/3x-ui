@@ -75,12 +75,33 @@ func TestClientMigrationControllerEndpoints(t *testing.T) {
 		}
 	})
 
-	t.Run("apply updates migration URL without triggering Xray restart", func(t *testing.T) {
-		resp := postJSON("/panel/api/clients/migration/apply", service.ClientMigrationRequest{
+	t.Run("apply requires previewToken and updates migration URL without triggering Xray restart", func(t *testing.T) {
+		mappingReq := service.ClientMigrationRequest{
 			Mode:         service.ClientMigrationModeMapping,
 			ImportFormat: "csv",
 			ImportData:   "subId,url\nsub-alice,https://remna.example.com/api/sub/rw-1\n",
-		})
+		}
+		// Apply without previewToken must fail.
+		noTokenResp := postJSON("/panel/api/clients/migration/apply", mappingReq)
+		var noTokenEnv struct {
+			Success bool `json:"success"`
+		}
+		if err := json.Unmarshal(noTokenResp.Body.Bytes(), &noTokenEnv); err != nil || noTokenEnv.Success {
+			t.Fatalf("expected apply without previewToken to fail, got body=%s", noTokenResp.Body.String())
+		}
+
+		// Preview then apply with returned previewToken.
+		prevResp := postJSON("/panel/api/clients/migration/preview", mappingReq)
+		var prevEnv struct {
+			Success bool                                   `json:"success"`
+			Obj     service.ClientMigrationPreviewResponse `json:"obj"`
+		}
+		if err := json.Unmarshal(prevResp.Body.Bytes(), &prevEnv); err != nil || !prevEnv.Success || prevEnv.Obj.PreviewToken == "" {
+			t.Fatalf("preview mapping failed: %+v body=%s", prevEnv, prevResp.Body.String())
+		}
+
+		mappingReq.PreviewToken = prevEnv.Obj.PreviewToken
+		resp := postJSON("/panel/api/clients/migration/apply", mappingReq)
 		if resp.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body=%s", resp.Code, resp.Body.String())
 		}

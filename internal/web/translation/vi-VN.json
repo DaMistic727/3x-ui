@@ -1247,7 +1247,15 @@
         "warnFallsBackGlobal": "Khách hàng sau khi xóa sẽ quay lại cài đặt Happ New-Url hoặc New-Domain toàn cục.",
         "warnClientsWithoutSubId": "Một số khách hàng mục tiêu chưa có Sub ID và không thể làm mới đăng ký cho đến khi được gán Sub ID.",
         "toastApplied": "Đã gán di chuyển đăng ký cho {count} khách hàng",
-        "toastCleared": "Đã xóa di chuyển đăng ký cho {count} khách hàng"
+        "toastCleared": "Đã xóa di chuyển đăng ký cho {count} khách hàng",
+        "selectScopePrompt": "Hãy chọn rõ phạm vi khách hàng mục tiêu trước khi chạy xem trước.",
+        "sharedSubIdTag": "Sub ID dùng chung",
+        "duplicateUrlTag": "URL trùng lặp",
+        "summaryDuplicate": "URL trùng lặp: {count}",
+        "warnSharedSubId": "Một số khách hàng dùng chung Sub ID. Mọi bản ghi có cùng Sub ID sẽ được cập nhật hoặc xóa cùng nhau để đồng bộ với máy chủ đăng ký.",
+        "warnDuplicateUrls": "Nhiều người đăng ký khác nhau có cùng New-Url sau xử lý.",
+        "duplicateBlockingNotice": "{count} mục tạo ra New-Url trùng với người đăng ký khác. Hãy kiểm tra URL hoặc xác nhận cho phép trùng bên dưới.",
+        "allowDuplicateUrlsCheckbox": "Tôi hiểu nhiều người đăng ký khác nhau sẽ nhận cùng một New-Url (chạy lại Xem trước để xác nhận)"
       }
     },
     "groups": {
